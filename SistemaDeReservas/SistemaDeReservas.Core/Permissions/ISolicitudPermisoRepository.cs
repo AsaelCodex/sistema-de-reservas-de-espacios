@@ -34,7 +34,8 @@ public interface ISolicitudPermisoRepository
 
     // RF-NOT-01, RF-NOT-06 y D-NOT-09: la solicitud y sus entregas se guardan
     // en un único SaveChanges; si una notificación o un correo falla, no queda
-    // la solicitud.
+    // la solicitud. Una colisión con otra solicitud pendiente se señala con
+    // SolicitudPendienteExistenteException (D-GP-05).
     Task AgregarConNotificacionesAsync(
         SolicitudPermiso solicitud,
         IReadOnlyList<EntregaNotificacion> entregas,

@@ -146,3 +146,31 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --results-directo
 | `a3-03-suite-completa.trx` | 836 aprobadas, 1 fallida, 0 omitidas, 837 en total. H01 aprobó sus tres casos. El único fallo fue H03 con SQL 2601 y una solicitud, una notificación y un correo persistidos. |
 
 La corrección de H02 queda verificada en el espacio de trabajo. H03 y la revisión transversal y acumulada siguen pendientes.
+
+## A3-04 · Corrección de H03
+
+H02 quedó registrado en `8620dfa60b5e7046b74cf07a552caa6340648b7b`. La revisión confirmó el agregado SQL sobre `time(7)`, con ampliación antes de multiplicar, suma decimal y los filtros originales. Los TRX de H02 y de la suite de A3-03 coinciden con la sección anterior.
+
+Las dos lecturas previas no bloqueaban la escritura de la otra operación. En la carrera, el índice filtrado rechazaba la escritura del perdedor y EF revertía su lote. El servicio dejaba escapar la excepción.
+
+El índice existente sigue siendo la garantía final. El repositorio usa un solo `SaveChangesAsync` para la solicitud y todas sus entregas. Tras un `DbUpdateException`, retira del seguimiento las entidades de esa creación y conserva las ajenas. Solo transforma un SQL 2601 que identifica la tabla y el índice de solicitudes pendientes. SQL Server identifica el índice en el texto del diagnóstico. Si la tabla o el índice cambian, se debe revisar esa comprobación. Otros fallos de persistencia conservan la excepción original. Business recibe la señal de Core y devuelve `SolicitudPendienteExistente`; la API conserva el mapeo a `409`.
+
+La regresión original conserva la barrera después de las dos lecturas SQL. Verifica además que guardar otra vez en el contexto perdedor escribe cero entidades. Los casos adicionales comprueban dos creaciones independientes, el duplicado secuencial sin otra entrega y la propagación de una colisión de clave primaria SQL 2627. La validación de `409` usa la prueba existente del controlador. La carrera se ejecuta a nivel de servicio y SQL.
+
+Corridas de Codex desde la raíz, con `REQUIERE_PERSISTENCIA=1` y TRX en `TestResults/A3`
+
+```powershell
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --filter "FullyQualifiedName~A3H03" --results-directory TestResults/A3 --logger "trx;LogFileName=h03-antes.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~A3H03" --results-directory TestResults/A3 --logger "trx;LogFileName=h03-despues.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --filter "FullyQualifiedName~Solicitud|FullyQualifiedName~Permiso|FullyQualifiedName~Notificacion|FullyQualifiedName~ColaCorreos" --results-directory TestResults/A3 --logger "trx;LogFileName=h03-relacionadas.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --results-directory TestResults/A3 --logger "trx;LogFileName=a3-04-suite-completa.trx"
+```
+
+| Evidencia | Resultado |
+|---|---|
+| `h03-antes.trx` | 1 fallo. Dos lecturas negativas, una creación, SQL 2601 en la otra operación y una sola solicitud con su notificación y su correo. |
+| `h03-despues.trx` | 3 aprobadas, 0 fallidas, 0 omitidas. La carrera terminó con una `Creada` y una `SolicitudPendienteExistente`, una sola entrega y cero escrituras pendientes en el contexto perdedor. |
+| `h03-relacionadas.trx` | 229 aprobadas, 0 fallidas, 0 omitidas. Incluye la prueba de traducción a `409` y la prueba de rollback bajo un fallo inducido. |
+| `a3-04-suite-completa.trx` | 839 aprobadas, 0 fallidas, 0 omitidas. Incluye H01, H02 y H03. |
+
+H03 queda corregido y verificado en el espacio de trabajo. El commit de H03, la revisión transversal y los seis frentes acumulados siguen pendientes.

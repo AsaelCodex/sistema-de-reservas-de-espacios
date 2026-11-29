@@ -31,3 +31,19 @@
 **Verificación.** La [auditoría](auditoria-asignacion-3.md#a3-03--corrección-de-h02) registra la reproducción previa, las corridas posteriores y sus TRX.
 
 **Criterio preventivo.** D-REP-06 exige ahora cobertura SQL con la precisión completa de `time(7)`, duraciones cercanas al límite diario y un punto medio entre grupos.
+
+**Commit local de H02.** `8620dfa60b5e7046b74cf07a552caa6340648b7b` (`fix(A3-H02): conserva precision de duraciones`).
+
+## A3-04 · A3-H03
+
+**Pedido de origen documentado.** RF-GP-01 define la creación en estado pendiente. D-GP-05 limita las solicitudes pendientes por usuario y permiso. N-12 de P5 exige un conflicto controlado sin una segunda entrega. RF-NOT-01 y D-NOT-09 vinculan la creación ganadora y sus entregas atómicas.
+
+**Entrega observada y vacío de revisión.** El servicio consultaba si había una solicitud pendiente y el índice filtrado garantizaba la unicidad al guardar. La revisión secuencial y la comprobación del índice por separado dejaban sin verificar qué recibía el perdedor si ambas consultas ya habían devuelto `false`.
+
+**Instrucción de corrección.** A3-04 pidió conservar la protección del índice y traducir únicamente su colisión a `SolicitudPendienteExistente`, con las entregas del ganador intactas y sin escrituras residuales en el contexto perdedor.
+
+**Cambios.** Infrastructure reconoce la colisión, retira del seguimiento las escrituras fallidas y emite una señal de Core. Business la traduce al resultado existente. El controlador conserva el mapeo a `409`.
+
+**Verificación.** Los resultados y comandos antes y después constan en la sección A3-04. [Auditoría](auditoria-asignacion-3.md#a3-04--corrección-de-h03)
+
+**Criterio preventivo.** N-15 exige sincronizar después de ambas lecturas SQL negativas, comprobar los dos resultados de negocio, la entrega única, la limpieza del contexto y la propagación de otros fallos de persistencia.

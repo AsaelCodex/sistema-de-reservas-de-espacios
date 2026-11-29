@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
@@ -8,6 +9,8 @@ namespace SistemaDeReservas.Infrastructure.Repositories;
 
 public class SolicitudPermisoRepository : ISolicitudPermisoRepository
 {
+    private const string IndiceSolicitudPendiente = "IX_SolicitudesPermiso_SolicitanteId_Permiso";
+
     private readonly AppDbContext _context;
 
     public SolicitudPermisoRepository(AppDbContext context)
@@ -92,7 +95,35 @@ public class SolicitudPermisoRepository : ISolicitudPermisoRepository
 
         // Un solo SaveChanges: la solicitud, sus notificaciones y sus correos
         // forman una unidad atómica (D-NOT-09).
-        await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion)
+        {
+            // EF revierte la escritura, pero conserva entidades Added tras el fallo.
+            _context.Entry(solicitud).State = EntityState.Detached;
+            foreach (var entrega in entregas)
+            {
+                _context.Entry(entrega.Notificacion).State = EntityState.Detached;
+                if (entrega.Correo is not null)
+                {
+                    _context.Entry(entrega.Correo).State = EntityState.Detached;
+                }
+            }
+
+            // SQL Server informa el índice en el texto del error 2601.
+            if (excepcion.InnerException is SqlException sql &&
+                sql.Errors.Cast<SqlError>().Any(error =>
+                    error.Number == 2601 &&
+                    error.Message.Contains("'dbo.SolicitudesPermiso'", StringComparison.Ordinal) &&
+                    error.Message.Contains($"'{IndiceSolicitudPendiente}'", StringComparison.Ordinal)))
+            {
+                throw new SolicitudPendienteExistenteException();
+            }
+
+            throw;
+        }
     }
 
     public async Task GuardarResolucionConNotificacionesAsync(

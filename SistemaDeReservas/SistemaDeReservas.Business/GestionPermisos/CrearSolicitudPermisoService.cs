@@ -59,8 +59,16 @@ public class CrearSolicitudPermisoService
         // notificaciones ni correos.
         var entregas = await _notificacionesEvento.ParaSolicitudCreadaAsync(
             solicitud, cancellationToken);
-        await _solicitudes.AgregarConNotificacionesAsync(
-            solicitud, entregas, cancellationToken);
+        try
+        {
+            await _solicitudes.AgregarConNotificacionesAsync(
+                solicitud, entregas, cancellationToken);
+        }
+        catch (SolicitudPendienteExistenteException)
+        {
+            return ResultadoCreacionSolicitud.SolicitudPendienteExistente(permisoValor.Value);
+        }
+
         return ResultadoCreacionSolicitud.Creada(solicitud);
     }
 

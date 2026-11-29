@@ -949,6 +949,7 @@ dos rangos distintos producen resultados distintos sobre los mismos datos.
 | N-12 | Duplicado de solicitud | Solicitud pendiente de `ana` | `ana` crea otra igual | `409`; no se crea una segunda notificación ni un segundo correo | Servicio y API de permisos |
 | N-13 | Cola consultada por Estándar | Cola con correos | `ana` ejecuta `GET /api/correos` | `403`; no se exponen destinatarios, asuntos ni errores | `CorreosControllerTests` |
 | N-14 | Preferencia manipulada por otro | `ana` y `bruno` con preferencias distintas | `ana` intenta cambiar la de `bruno` mediante el cuerpo o la ruta | Solo cambia la preferencia de `ana`; la de `bruno` permanece igual; no hay endpoint para administrar la de otro | Controlador de preferencia |
+| N-15 | Duplicado concurrente de solicitud (A3-H03) | Dos contextos SQL leen que no existe solicitud pendiente para el mismo usuario y permiso, con un Administrador activo y correo habilitado | Ambas operaciones continúan tras completar las lecturas | Una `Creada` y una `SolicitudPendienteExistente` (la API traduce esta última a `409`). Solo quedan una solicitud, una notificación y un correo. El contexto perdedor queda sin escrituras pendientes de esta operación. Otros errores SQL se propagan. | LocalDB con barrera después de ambas lecturas y prueba del resultado `409` en el controlador |
 
 ---
 
