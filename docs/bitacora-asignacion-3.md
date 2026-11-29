@@ -15,3 +15,19 @@
 **Verificación.** Los comandos, resultados y archivos TRX antes y después están en la sección A3-02 de la [auditoría](auditoria-asignacion-3.md#a3-02--corrección-de-h01).
 
 **Criterio preventivo.** Se agregó a RF-NOT-11 una comprobación del error controlado al guardar y al consultar listado y detalle, con casos de datos históricos, ausencia de error y limpieza tras un envío exitoso. Se mantienen los criterios de cola y autorización.
+
+**Commit local de H01.** `01e4c2c52f860de60e2e6569624251c1c89ff3eb` (`fix(A3-H01): protege errores de correo`).
+
+## A3-03 · A3-H02
+
+**Pedido de origen documentado.** RF-REP-02 exige un reporte que responda una pregunta del negocio y RF-REP-03 exige agregación real. D-REP-02 eligió las horas por espacio y D-REP-06 definió el redondeo al proyectar.
+
+**Entrega observada y vacío de revisión.** La consulta de P5 sumaba cruces de segundo. Los ejemplos y las pruebas SQL de minutos enteros no detectaban el error que aparece cerca del umbral de redondeo. En A3-01 se conservó la prueba heredada de OpenCode, se separaron sus horarios y se verificó la precisión persistida.
+
+**Instrucción de corrección.** A3-03 pidió conservar todo el rango de horarios admitido y corregir totales y promedios con agregación SQL, filtros y contrato de salida intactos.
+
+**Cambios.** El repositorio suma ticks de 100 ns con aritmética ampliada y el servicio conserva el redondeo de presentación. La regresión verifica también el promedio. Se añadieron casos para casi 24 horas, el intervalo mínimo y el punto medio del total entre espacios.
+
+**Verificación.** La [auditoría](auditoria-asignacion-3.md#a3-03--corrección-de-h02) registra la reproducción previa, las corridas posteriores y sus TRX.
+
+**Criterio preventivo.** D-REP-06 exige ahora cobertura SQL con la precisión completa de `time(7)`, duraciones cercanas al límite diario y un punto medio entre grupos.

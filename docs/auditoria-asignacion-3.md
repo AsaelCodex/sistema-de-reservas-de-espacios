@@ -120,3 +120,29 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --results-directo
 | `a3-02-suite-completa.trx` | 833 aprobadas, 2 fallidas, 0 omitidas, 835 en total. Los únicos fallos fueron H02 (1.00 esperado y 1.01 obtenido) y H03 (SQL 2601, con una solicitud, una notificación y un correo). |
 
 H01 queda corregido y verificado en el espacio de trabajo. H02 y H03 siguen pendientes de corrección. Se mantienen los pendientes de revisión transversal y acumulada de A3-01.
+
+## A3-03 · Corrección de H02
+
+El esquema SQL usa `time` sin escala explícita, que conserva siete cifras fraccionarias. El repositorio suma la diferencia exacta en ticks de 100 ns con `DATEDIFF(millisecond)` más la diferencia de los componentes de microsegundo y nanosegundo de los extremos. Cada diferencia de milisegundos cabe en `int` porque es menor que 86 400 000. La multiplicación se hace en `bigint` y el sumando se convierte a `decimal` antes de `SUM`. Incluso con el máximo de filas representable por el conteo del reporte, la suma es inferior a 1.86 × 10²¹ ticks.
+
+SQL conserva los filtros, la agrupación y el orden. El repositorio devuelve horas decimales a través del contrato existente. Para sumar varios grupos, el servicio recupera el número entero exacto de ticks de cada total antes de convertir a horas y proyectar. Esto evita que el residuo de representar una división decimal periódica desplace un total situado en el punto medio. La proyección aplica dos decimales, con empate alejándose de cero.
+
+La prueba original mantiene las aserciones de total del grupo y total general. Verifica también el promedio de 0.50 horas. Las pruebas adicionales verifican directamente el agregado SQL antes de redondear para un intervalo de casi 24 horas y otro de un tick, y verifican la proyección de un total de 18 segundos repartido entre grupos.
+
+Corridas de Codex desde la raíz, con `REQUIERE_PERSISTENCIA=1` y TRX en `TestResults/A3`
+
+```powershell
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --filter "FullyQualifiedName~A3H02" --results-directory TestResults/A3 --logger "trx;LogFileName=h02-antes.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~A3H02" --results-directory TestResults/A3 --logger "trx;LogFileName=h02-despues.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --filter "FullyQualifiedName~Reporte|FullyQualifiedName~SolicitudesPorEstado|FullyQualifiedName~ReservasPorEspacio" --results-directory TestResults/A3 --logger "trx;LogFileName=h02-reportes.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --results-directory TestResults/A3 --logger "trx;LogFileName=a3-03-suite-completa.trx"
+```
+
+| Evidencia | Resultado |
+|---|---|
+| `h02-antes.trx` | 1 fallo de aserción en LocalDB. Total de grupo esperado 1.00 y obtenido 1.01. |
+| `h02-despues.trx` | 3 aprobadas, 0 fallidas, 0 omitidas. Incluye la reproducción original y los dos casos adicionales. |
+| `h02-reportes.trx` | 52 aprobadas, 0 fallidas, 0 omitidas. Incluye pruebas de servicio, HTTP y persistencia. |
+| `a3-03-suite-completa.trx` | 836 aprobadas, 1 fallida, 0 omitidas, 837 en total. H01 aprobó sus tres casos. El único fallo fue H03 con SQL 2601 y una solicitud, una notificación y un correo persistidos. |
+
+La corrección de H02 queda verificada en el espacio de trabajo. H03 y la revisión transversal y acumulada siguen pendientes.

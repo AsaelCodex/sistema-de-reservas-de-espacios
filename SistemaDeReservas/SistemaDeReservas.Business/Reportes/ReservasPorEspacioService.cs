@@ -91,9 +91,12 @@ public class ReservasPorEspacioService
             .ToList();
 
         var totalReservas = grupos.Sum(g => g.CantidadReservas);
-        var totalHoras = Redondear(gruposPersistidos
+        // D-REP-06: recuperar el entero exacto de ticks de cada grupo evita
+        // que residuos de la división a horas alteren un punto medio del total.
+        var ticksTotales = gruposPersistidos
             .Where(g => g.CantidadReservas > 0)
-            .Sum(g => g.HorasTotales));
+            .Sum(g => decimal.Round(g.HorasTotales * TimeSpan.TicksPerHour));
+        var totalHoras = Redondear(ticksTotales / TimeSpan.TicksPerHour);
 
         var reporte = new ReporteReservasPorEspacio(
             rango.Desde,

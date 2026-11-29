@@ -11,8 +11,6 @@ namespace SistemaDeReservas.Infrastructure.Repositories;
 public class ReservaRepository : IReservaRepository
 {
     private const int TiempoEsperaBloqueoPredeterminadoMs = 15000;
-    private const decimal SegundosPorHora = 3600m;
-
     private readonly AppDbContext _context;
     private readonly int _tiempoEsperaBloqueoMs;
 
@@ -159,9 +157,7 @@ public class ReservaRepository : IReservaRepository
     /// nunca por <c>CreadaEn</c>), incluye solo <c>Confirmada</c> y
     /// <c>Finalizada</c>, aplica la restricción de propietario antes de agrupar
     /// cuando <paramref name="usuarioId"/> tiene valor y agrupa por espacio
-    /// normalizado en SQL Server (<c>COUNT(*)</c> y <c>SUM(DATEDIFF(second, ...))</c>).
-    /// La conversión a horas decimales se realiza con precisión <see cref="decimal"/>
-    /// (<c>segundos / 3600m</c>) para evitar el truncamiento por división entera de SQL.
+    /// normalizado en SQL Server. Suma ticks de 100 ns antes de convertir a horas.
     /// </summary>
     public async Task<IReadOnlyList<GrupoReservasPorEspacio>> AgruparPorEspacioAsync(
         DateTime desdeFechaInclusive,
@@ -191,8 +187,14 @@ public class ReservaRepository : IReservaRepository
             {
                 Espacio = grupo.Key,
                 CantidadReservas = grupo.Count(),
-                SegundosTotales = grupo.Sum(
-                    r => (long)EF.Functions.DateDiffSecond(r.HoraInicio, r.HoraFin))
+                // RF-REP-02: DATEDIFF en milisegundos cabe en int para un día.
+                // Los residuos en los extremos recuperan la precisión de time(7).
+                // Promover antes de multiplicar y sumar evita desbordar int y bigint.
+                TicksTotales = grupo.Sum(r => (decimal)(
+                    (long)EF.Functions.DateDiffMillisecond(r.HoraInicio, r.HoraFin)
+                        * TimeSpan.TicksPerMillisecond
+                    + (r.HoraFin.Microseconds - r.HoraInicio.Microseconds) * 10
+                    + (r.HoraFin.Nanoseconds - r.HoraInicio.Nanoseconds) / 100))
             })
             .OrderBy(fila => fila.Espacio)
             .ToListAsync(cancellationToken);
@@ -200,7 +202,7 @@ public class ReservaRepository : IReservaRepository
         return filas
             .Select(fila =>
             {
-                var horasTotales = fila.SegundosTotales / SegundosPorHora;
+                var horasTotales = fila.TicksTotales / TimeSpan.TicksPerHour;
                 var duracionPromedio = fila.CantidadReservas > 0
                     ? horasTotales / fila.CantidadReservas
                     : 0m;
