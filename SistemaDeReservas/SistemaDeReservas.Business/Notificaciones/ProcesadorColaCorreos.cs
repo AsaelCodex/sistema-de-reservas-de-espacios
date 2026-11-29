@@ -35,7 +35,7 @@ public class ProcesadorColaCorreos
             catch (Exception excepcion) when (excepcion is not OperationCanceledException)
             {
                 correo.Intentos++;
-                correo.UltimoError = excepcion.Message;
+                correo.UltimoError = ErrorPublicoCorreo.FalloEnvio;
 
                 if (correo.Intentos >= LimiteIntentos)
                 {

@@ -456,7 +456,7 @@ public class EventosNotificacionesPersistenciaTests : BasePruebaPersistencia
         Assert.Equal(admin.Correo, correo.Destinatario);
         Assert.Equal(EstadoCorreo.Pendiente, correo.Estado);
         Assert.Equal(1, correo.Intentos);
-        Assert.Equal("SMTP no responde.", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
     }
 

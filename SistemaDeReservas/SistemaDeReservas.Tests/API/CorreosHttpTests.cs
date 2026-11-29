@@ -134,7 +134,7 @@ public sealed class CorreosHttpTests : IAsyncLifetime
         Assert.Equal("Fallido", lista[0].GetProperty("estado").GetString());
         Assert.Equal(3, lista[0].GetProperty("intentos").GetInt32());
         Assert.Equal(JsonValueKind.Null, lista[0].GetProperty("fechaEnvio").ValueKind);
-        Assert.Equal("Connection refused", lista[0].GetProperty("ultimoError").GetString());
+        Assert.Equal("No se pudo enviar el correo.", lista[0].GetProperty("ultimoError").GetString());
 
         Assert.Equal(enviado.Id, lista[1].GetProperty("id").GetGuid());
         Assert.Equal("Enviado", lista[1].GetProperty("estado").GetString());
@@ -145,7 +145,7 @@ public sealed class CorreosHttpTests : IAsyncLifetime
         Assert.Equal(pendiente.Id, lista[2].GetProperty("id").GetGuid());
         Assert.Equal("Pendiente", lista[2].GetProperty("estado").GetString());
         Assert.Equal(1, lista[2].GetProperty("intentos").GetInt32());
-        Assert.Equal("Timeout temporal SMTP", lista[2].GetProperty("ultimoError").GetString());
+        Assert.Equal("No se pudo enviar el correo.", lista[2].GetProperty("ultimoError").GetString());
     }
 
     [Fact]

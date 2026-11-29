@@ -615,10 +615,15 @@ consultar la cola y saber qué pasó con cualquier correo.
 - Responde `200` con los correos ordenados del más reciente al más antiguo.
 - Cada elemento incluye `id`, `destinatario`, `asunto`, `estado`, `intentos`,
   `fechaCreacion`, `fechaEnvio` y `ultimoError`.
-- Los tres estados aparecen y los valores corresponden a lo persistido.
+- Los tres estados aparecen y sus metadatos corresponden a lo persistido.
 - Un correo `Fallido` muestra su último error; uno `Enviado` muestra su fecha
   de envío; uno `Pendiente` conserva sus intentos y su último error si ya
   falló.
+- RD-08 (A3-H01): los fallos nuevos guardan un mensaje controlado. El
+  listado y el detalle muestran un diagnóstico seguro para cualquier error
+  almacenado, incluidos los registros históricos. Si no hay error,
+  `ultimoError` es nulo. La consulta conserva los registros históricos y
+  sus metadatos sin reescribirlos.
 - La respuesta no incluye credenciales SMTP, contraseñas ni cuerpos con
   secretos.
 - Se mantiene el límite actual de 200 correos en `GET /api/correos`.
@@ -633,6 +638,10 @@ consultar la cola y saber qué pasó con cualquier correo.
   Estándar y sesiones inválidas (`GET /api/correos` y `GET /api/correos/{id}`).
 - Prueba de persistencia que lea la cola con un contexto nuevo, verifique el
   límite de 200 y consulte un correo antiguo por su identificador.
+- Provocar un fallo de transporte ficticio con detalles internos y comprobar
+  el diagnóstico guardado. Sembrar un error crudo histórico y comprobar
+  ambas consultas. Verificar que los intentos se mantienen y que el error
+  se limpia después de un envío exitoso.
 - Negativos: Estándar → `403`; sin sesión, token inválido o vencido → `401`;
   identificador inexistente → `404`.
 

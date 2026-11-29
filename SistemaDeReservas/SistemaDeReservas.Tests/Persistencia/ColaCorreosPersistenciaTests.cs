@@ -127,14 +127,14 @@ public class ColaCorreosPersistenciaTests : BasePruebaPersistencia
             {
                 Assert.Equal(EstadoCorreo.Pendiente, actual.Estado);
                 Assert.Equal(ciclo, actual.Intentos);
-                Assert.Equal($"Error SMTP ciclo {ciclo}", actual.UltimoError);
+                Assert.Equal("No se pudo enviar el correo.", actual.UltimoError);
                 Assert.Null(actual.FechaEnvio);
             }
             else
             {
                 Assert.Equal(EstadoCorreo.Fallido, actual.Estado);
                 Assert.Equal(3, actual.Intentos);
-                Assert.Equal("Error SMTP ciclo 3", actual.UltimoError);
+                Assert.Equal("No se pudo enviar el correo.", actual.UltimoError);
                 Assert.Null(actual.FechaEnvio);
             }
         }
