@@ -65,7 +65,7 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
   El detalle y la evidencia están en `docs/matriz-requisitos.md`. La
   comprobación final desde un clon limpio (P4-04) está en
   `docs/practica-4-cierre.md`.
-- **Pruebas:** 861 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
+- **Pruebas:** 867 casos en verde, con 790 sin LocalDB —negocio con fakes, seguridad, correo,
   documentos, evaluación climática, notificaciones, reportes, controladores
   invocados en memoria, pruebas HTTP con `WebApplicationFactory` y el flujo real
   permisos–reservas con repositorios de prueba— y 77 casos de persistencia
@@ -78,6 +78,8 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 | `POST /api/usuarios` | Registro (409 si el correo existe) | Público |
 | `GET /activar?token=` | Activación de cuenta por enlace | Público |
 | `POST /activar/reenviar` | Reenvío del enlace (respuesta idéntica) | Público |
+| `GET /api/activaciones?token=` | Alias público de la activación por enlace | Público |
+| `POST /api/activaciones/reenviar` | Alias público del reenvío del enlace | Público |
 | `POST /api/sesiones` | Inicio de sesión (token de sesión) | Público |
 | `DELETE /api/sesiones` | Cierre de sesión | Autenticado |
 | `GET /api/usuarios/yo` | Usuario autenticado y su rol | Autenticado |
@@ -162,6 +164,10 @@ $env:DB_CONNECTION_STRING = "Server=(localdb)\MSSQLLocalDB;Database=SistemaDeRes
    `http://localhost:5137` (`appsettings.Development.json`) y en
    producción debe definirse con la variable de entorno
    `App__PublicBaseUrl` (la API también falla al iniciar si falta).
+   Para integrar el frontend React en local, definir
+   `App__PublicBaseUrl=http://localhost:5173`: ese valor solo cambia el
+   destino del enlace del correo, no el puerto donde escucha la API
+   (`http://localhost:5137`).
 
 4. Aplicar las migraciones:
 
@@ -233,6 +239,15 @@ Cambiar estos valores fuera de una demo local. En un despliegue real la
 contraseña se define por entorno y nunca se versiona. Para no crear la cuenta:
 `ADMINISTRADOR_INICIAL_HABILITADO=false`. El registro y la activación de
 usuarios estándar siguen el flujo normal por correo.
+
+### Origen público de los enlaces
+
+`docker-compose.yml` toma `APP_PUBLIC_BASE_URL` del `.env` para
+`App__PublicBaseUrl`. El valor predeterminado es `http://localhost:5137`, que
+conserva el comportamiento actual. Al integrar el frontend React en local, usar
+`http://localhost:5173`. Esta variable controla el destino del enlace de
+activación que viaja en el correo; **no** cambia el puerto donde escucha la API
+(`http://localhost:5137`).
 
 ### Datos persistentes
 
@@ -1557,7 +1572,7 @@ La cobertura y la evidencia de auditoría están en la
 ### Qué necesita cada grupo de pruebas
 
 - **Entorno mínimo** (cualquier equipo con el .NET SDK 10): los
-  **784 casos sin LocalDB** — pruebas de negocio con fakes, de seguridad,
+  **790 casos sin LocalDB** — pruebas de negocio con fakes, de seguridad,
   de correo, de documentos, de evaluación climática, de notificaciones, de
   reportes, las pruebas de API que invocan los controladores en memoria, las
   pruebas HTTP reales con `WebApplicationFactory`/`TestServer` y el flujo real
@@ -1571,27 +1586,27 @@ La cobertura y la evidencia de auditoría están en la
   base vacía y la elimina al terminar (también cuando la prueba falla);
   tras la corrida no queda ninguna base temporal.
 
-El total de **861 casos** cuenta cada combinación de datos de una teoría
+El total de **867 casos** cuenta cada combinación de datos de una teoría
 como un caso independiente.
 
 ```powershell
 # solo los 77 casos de persistencia LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~Persistencia"
 
-# solo los 784 casos sin LocalDB
+# solo los 790 casos sin LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName!~Persistencia"
 ```
 
 ### Cómo interpretar el resumen de `dotnet test`
 
-- **Totales** (`Pruebas totales`): casos descubiertos (861).
+- **Totales** (`Pruebas totales`): casos descubiertos (867).
 - **Fallidas** (`Con error` / `Incorrecto`): casos que no cumplieron su
   aserción; en una suite sana deben ser 0.
 - **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 77
   de persistencia cuando LocalDB no está disponible.
 
-Con LocalDB disponible la corrida final registró **861 aprobadas /
-0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **784
+Con LocalDB disponible la corrida final registró **867 aprobadas /
+0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **790
 ejecutadas / 0 fallidas / 77 omitidas**.
 
 ### Modo estricto: `REQUIERE_PERSISTENCIA=1`
@@ -1610,9 +1625,9 @@ Resultados de referencia para la suite vigente:
 
 | Escenario | Resultado |
 |---|---|
-| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 861 aprobadas, 0 fallidas, 0 omitidas. |
-| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **77 omitidas** con el motivo. |
-| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 861 ejecutadas, **77 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
+| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 867 aprobadas, 0 fallidas, 0 omitidas. |
+| Sin LocalDB, modo normal (esperado) | 790 ejecutadas, 0 fallidas, **77 omitidas** con el motivo. |
+| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 867 ejecutadas, **77 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 790 correctas. |
 
 - **Un fallo por ausencia de LocalDB es un problema de infraestructura,
   no es la detección de un defecto**: no prueba ningún comportamiento del

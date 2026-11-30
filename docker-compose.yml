@@ -37,7 +37,9 @@ services:
       ASPNETCORE_URLS: "http://+:8080"
       ASPNETCORE_ENVIRONMENT: "Production"
       DB_CONNECTION_STRING: "Server=sqlserver,1433;Database=SistemaReservas;User Id=sa;Password=${SQLSERVER_SA_PASSWORD};TrustServerCertificate=True;Encrypt=True"
-      App__PublicBaseUrl: "http://localhost:5137"
+      # Origen de los enlaces de activación del correo. No cambia el puerto
+      # donde escucha la API. Para React local: http://localhost:5173.
+      App__PublicBaseUrl: "${APP_PUBLIC_BASE_URL:-http://localhost:5137}"
       App__RedirigirHttps: "false"
       App__DirectorioCorreos: "/app/correo-salida"
       Documentos__DirectorioAlmacenamiento: "/app/documentos"
