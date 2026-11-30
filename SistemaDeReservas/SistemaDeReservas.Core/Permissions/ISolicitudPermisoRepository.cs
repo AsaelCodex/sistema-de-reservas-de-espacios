@@ -1,3 +1,4 @@
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Reports;
 
@@ -43,9 +44,11 @@ public interface ISolicitudPermisoRepository
 
     // RF-NOT-02 y D-NOT-09: resolución, permiso (si se aprueba) y entregas en
     // una sola transacción. Para un rechazo, permiso es null.
-    Task GuardarResolucionConNotificacionesAsync(
+    // Si la solicitud cambi?, devuelve su estado actual sin guardar efectos.
+    Task<EstadoSolicitudPermiso?> GuardarResolucionConNotificacionesAsync(
         SolicitudPermiso solicitud,
         PermisoOtorgado? permiso,
+        RegistroAuditoria historial,
         IReadOnlyList<EntregaNotificacion> entregas,
         CancellationToken cancellationToken = default);
 

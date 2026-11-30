@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Documents;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
@@ -22,9 +23,18 @@ public class AppDbContext : DbContext
     public DbSet<Documento> Documentos { get; set; }
     public DbSet<Notificacion> Notificaciones { get; set; }
 
+    public DbSet<RegistroAuditoria> HistorialAuditoria { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<RegistroAuditoria>(registro =>
+        {
+            registro.Property(r => r.Accion).HasMaxLength(100).IsRequired();
+            registro.Property(r => r.TipoEntidad).HasMaxLength(100).IsRequired();
+            registro.Property(r => r.FechaUtc)
+                .HasConversion(fecha => fecha, fecha => DateTime.SpecifyKind(fecha, DateTimeKind.Utc));
+        });
         modelBuilder.Entity<Usuario>()
             .HasIndex(c => c.Correo)
             .IsUnique();

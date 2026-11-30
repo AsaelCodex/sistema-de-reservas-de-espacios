@@ -1,4 +1,6 @@
+using System.Text.Json;
 using SistemaDeReservas.Business.Notificaciones;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Permissions;
 
 namespace SistemaDeReservas.Business.GestionPermisos;
@@ -47,6 +49,7 @@ public class ResolucionSolicitudService
         // Aprobada se atraviesa dentro de esta misma operación (D-GP-06):
         // se registra quién aprobó y cuándo, y el sistema la aplica de inmediato.
         // RD-11: la solicitud y su permiso otorgado registran la misma hora.
+        var valorAnterior = CapturarValor(solicitud);
         var resueltaEn = DateTime.UtcNow;
         solicitud.Estado = EstadoSolicitudPermiso.Aprobada;
         solicitud.AprobadorId = aprobadorId;
@@ -58,7 +61,7 @@ public class ResolucionSolicitudService
         // puede almacenarse, la solicitud tampoco cambia de estado (D-NOT-09).
         var entregas = await _notificacionesEvento.ParaSolicitudAprobadaAsync(
             solicitud, cancellationToken);
-        await _solicitudes.GuardarResolucionConNotificacionesAsync(
+        var conflicto = await _solicitudes.GuardarResolucionConNotificacionesAsync(
             solicitud,
             new PermisoOtorgado
             {
@@ -68,10 +71,13 @@ public class ResolucionSolicitudService
                 SolicitudPermisoId = solicitud.Id,
                 OtorgadoEn = resueltaEn
             },
+            CrearHistorial(solicitud, "AprobarSolicitud", aprobadorId, resueltaEn, valorAnterior),
             entregas,
             cancellationToken);
 
-        return ResultadoResolucionSolicitud.Aprobada(solicitud);
+        return conflicto is { } estado
+            ? ResultadoResolucionSolicitud.TransicionProhibida(estado, EstadoSolicitudPermiso.Aprobada)
+            : ResultadoResolucionSolicitud.Aprobada(solicitud);
     }
 
     /// <summary>
@@ -114,18 +120,53 @@ public class ResolucionSolicitudService
         // RD-11: una sola hora por operación. AprobadorId es el resolutor del
         // esquema oficial: aquí registra al administrador que rechaza, junto a
         // la fecha de resolución y el motivo. Un rechazo no crea PermisoOtorgado.
+        var valorAnterior = CapturarValor(solicitud);
         solicitud.Estado = EstadoSolicitudPermiso.Rechazada;
         solicitud.AprobadorId = rechazadorId;
-        solicitud.ResueltaEn = DateTime.UtcNow;
+        var resueltaEn = DateTime.UtcNow;
+        solicitud.ResueltaEn = resueltaEn;
         solicitud.MotivoRechazo = motivo.Trim();
 
         // RF-NOT-02 y D-NOT-09: el rechazo y su entrega se guardan juntos; el
         // motivo que se notifica es exactamente el valor persistido.
         var entregas = await _notificacionesEvento.ParaSolicitudRechazadaAsync(
             solicitud, cancellationToken);
-        await _solicitudes.GuardarResolucionConNotificacionesAsync(
-            solicitud, null, entregas, cancellationToken);
+        var conflicto = await _solicitudes.GuardarResolucionConNotificacionesAsync(
+            solicitud,
+            null,
+            CrearHistorial(solicitud, "RechazarSolicitud", rechazadorId, resueltaEn, valorAnterior),
+            entregas,
+            cancellationToken);
 
-        return ResultadoResolucionSolicitud.Rechazada(solicitud);
+        return conflicto is { } estado
+            ? ResultadoResolucionSolicitud.TransicionProhibida(estado, EstadoSolicitudPermiso.Rechazada)
+            : ResultadoResolucionSolicitud.Rechazada(solicitud);
     }
+
+    private static RegistroAuditoria CrearHistorial(
+        SolicitudPermiso solicitud,
+        string accion,
+        Guid actorId,
+        DateTime fechaUtc,
+        string valorAnterior) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            UsuarioId = actorId,
+            Accion = accion,
+            TipoEntidad = nameof(SolicitudPermiso),
+            EntidadId = solicitud.Id,
+            FechaUtc = fechaUtc,
+            ValorAnterior = valorAnterior,
+            ValorNuevo = CapturarValor(solicitud)
+        };
+
+    // RF-AUD-01: solo se serializan los campos explícitos de la resolución.
+    private static string CapturarValor(SolicitudPermiso solicitud) =>
+        JsonSerializer.Serialize(new
+        {
+            Estado = solicitud.Estado.ToString(),
+            solicitud.AprobadorId,
+            solicitud.MotivoRechazo
+        });
 }

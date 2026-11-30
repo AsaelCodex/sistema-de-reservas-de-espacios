@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
 using SistemaDeReservas.Core.Reports;
@@ -126,23 +127,64 @@ public class SolicitudPermisoRepository : ISolicitudPermisoRepository
         }
     }
 
-    public async Task GuardarResolucionConNotificacionesAsync(
+    public async Task<EstadoSolicitudPermiso?> GuardarResolucionConNotificacionesAsync(
         SolicitudPermiso solicitud,
         PermisoOtorgado? permiso,
+        RegistroAuditoria historial,
         IReadOnlyList<EntregaNotificacion> entregas,
         CancellationToken cancellationToken = default)
     {
-        _context.SolicitudesPermiso.Update(solicitud);
-        if (permiso is not null)
+        try
         {
-            _context.PermisosOtorgados.Add(permiso);
+            await using var transaccion = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            // UPDLOCK conserva el bloqueo hasta el fin de la transacción. Una
+            // resolución que leyó Pendiente antes debe volver a comprobarlo aquí.
+            var estado = await _context.Database.SqlQuery<int>(
+                    $"SELECT [Estado] AS [Value] FROM [SolicitudesPermiso] WITH (UPDLOCK) WHERE [Id] = {solicitud.Id}")
+                .SingleAsync(cancellationToken);
+
+            if ((EstadoSolicitudPermiso)estado != EstadoSolicitudPermiso.Pendiente)
+            {
+                _context.Entry(solicitud).State = EntityState.Detached;
+                return (EstadoSolicitudPermiso)estado;
+            }
+
+            _context.SolicitudesPermiso.Update(solicitud);
+            if (permiso is not null)
+            {
+                _context.PermisosOtorgados.Add(permiso);
+            }
+
+            AgregarEntregas(entregas);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            // RF-AUD-02: el historial y los efectos previos comparten el commit.
+            _context.HistorialAuditoria.Add(historial);
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaccion.CommitAsync(cancellationToken);
+            return null;
         }
+        catch
+        {
+            _context.Entry(solicitud).State = EntityState.Detached;
+            _context.Entry(historial).State = EntityState.Detached;
+            if (permiso is not null)
+            {
+                _context.Entry(permiso).State = EntityState.Detached;
+            }
 
-        AgregarEntregas(entregas);
+            foreach (var entrega in entregas)
+            {
+                _context.Entry(entrega.Notificacion).State = EntityState.Detached;
+                if (entrega.Correo is not null)
+                {
+                    _context.Entry(entrega.Correo).State = EntityState.Detached;
+                }
+            }
 
-        // Un solo SaveChanges: resolución, permiso y entregas se confirman
-        // juntos o se revierten juntos (RF-GP-05 y D-NOT-09).
-        await _context.SaveChangesAsync(cancellationToken);
+            throw;
+        }
     }
 
     /// <summary>
