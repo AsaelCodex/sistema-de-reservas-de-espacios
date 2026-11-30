@@ -1,3 +1,4 @@
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
 using SistemaDeReservas.Core.Reports;
@@ -119,9 +120,10 @@ public sealed class FakeSolicitudPermisoRepository : ISolicitudPermisoRepository
         await GuardarEntregasAsync(entregas, cancellationToken);
     }
 
-    public async Task GuardarResolucionConNotificacionesAsync(
+    public async Task<EstadoSolicitudPermiso?> GuardarResolucionConNotificacionesAsync(
         SolicitudPermiso solicitud,
         PermisoOtorgado? permiso,
+        RegistroAuditoria historial,
         IReadOnlyList<EntregaNotificacion> entregas,
         CancellationToken cancellationToken = default)
     {
@@ -131,6 +133,11 @@ public sealed class FakeSolicitudPermisoRepository : ISolicitudPermisoRepository
             throw new InvalidOperationException("La solicitud no existe.");
         }
 
+        if (_solicitudes[indice].Estado != EstadoSolicitudPermiso.Pendiente)
+        {
+            return _solicitudes[indice].Estado;
+        }
+
         if (permiso is not null)
         {
             _permisosOtorgados.AgregarValidado(permiso);
@@ -138,6 +145,7 @@ public sealed class FakeSolicitudPermisoRepository : ISolicitudPermisoRepository
 
         _solicitudes[indice] = solicitud;
         await GuardarEntregasAsync(entregas, cancellationToken);
+        return null;
     }
 
     public Task<IReadOnlyList<GrupoSolicitudesPorEstado>> AgruparPorEstadoAsync(
