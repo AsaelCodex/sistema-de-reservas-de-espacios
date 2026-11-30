@@ -81,6 +81,7 @@ public class MigracionPreferenciaCorreoPersistenciaTests
                 Assert.Equal("hash-anterior", usuario.ContraseñaHash);
                 Assert.True(usuario.Activo);
                 Assert.True(usuario.RecibirCorreosNotificacion);
+                Assert.False(usuario.RestablecimientoForzadoPendiente);
                 Assert.Equal(
                     0,
                     await verificacion.Notificaciones.CountAsync());

@@ -23,7 +23,7 @@ public class AutorizacionRolFilterTests
     public AutorizacionRolFilterTests()
     {
         _filtro = new AutorizacionRolFilter(
-            new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones));
+            new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones));
     }
 
     [Fact]

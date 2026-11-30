@@ -37,14 +37,15 @@ public class CambioEstadoTests
             _usuarios, hasher, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
         _activacion = new ActivacionService(
             _usuarios, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
-        _sesion = new SesionService(_usuarios, hasher, _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, hasher, _sesiones);
         _controller = new AdministracionUsuariosController(
-            new CambioRolService(_usuarios),
+            new CambioRolService(new FakeTransaccionOperaciones(), _usuarios),
             _sesion,
-            new CambioEstadoService(_usuarios, _sesiones),
+            new CambioEstadoService(new FakeTransaccionOperaciones(), _usuarios, _sesiones),
             new ListadoUsuariosService(_usuarios),
             new RestablecerContrasenaService(
-                _usuarios, new FakeCodigoRecuperacionRepository(), _colaCorreos));
+                new FakeTransaccionOperaciones(),
+                _usuarios, new FakeCodigoRecuperacionRepository(), _colaCorreos, _sesiones));
         _filtro = new AutorizacionRolFilter(_sesion);
     }
 

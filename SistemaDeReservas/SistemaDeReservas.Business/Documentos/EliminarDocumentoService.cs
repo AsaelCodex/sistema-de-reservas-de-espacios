@@ -1,3 +1,5 @@
+using SistemaDeReservas.Business.Auditoria;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Documents;
 
 namespace SistemaDeReservas.Business.Documentos;
@@ -9,10 +11,12 @@ namespace SistemaDeReservas.Business.Documentos;
 /// </summary>
 public class EliminarDocumentoService
 {
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IDocumentoRepository _documentos;
 
-    public EliminarDocumentoService(IDocumentoRepository documentos)
+    public EliminarDocumentoService(ITransaccionOperaciones transaccion, IDocumentoRepository documentos)
     {
+        _transaccion = transaccion;
         _documentos = documentos;
     }
 
@@ -26,31 +30,45 @@ public class EliminarDocumentoService
             return ResultadoEliminacionDocumento.ActorInvalido();
         }
 
-        var documento = await _documentos.ObtenerPorIdAsync(id, cancellationToken);
-        if (documento is null || !documento.EstaDisponible)
-        {
-            return ResultadoEliminacionDocumento.DocumentoNoEncontrado();
-        }
-
-        if (!actor.PuedeGestionar(documento))
-        {
-            return ResultadoEliminacionDocumento.PermisoDenegado();
-        }
-
-        documento.Eliminar(DateTime.UtcNow);
-
         try
         {
-            await _documentos.ActualizarAsync(documento, cancellationToken);
+            return await _transaccion.ParaDocumentoAsync(id, async () =>
+            {
+                var documento = await _documentos.ObtenerPorIdAsync(id, cancellationToken);
+                if (documento is null || !documento.EstaDisponible)
+                {
+                    return ResultadoEliminacionDocumento.DocumentoNoEncontrado();
+                }
+
+                if (!actor.PuedeGestionar(documento))
+                {
+                    return ResultadoEliminacionDocumento.PermisoDenegado();
+                }
+
+                var eliminadoEn = DateTime.UtcNow;
+                documento.Eliminar(eliminadoEn);
+                try
+                {
+                    await _documentos.ActualizarAsync(documento, cancellationToken);
+                    await _transaccion.RegistrarAsync(EventoAuditoria.Crear<Documento>(
+                        actor.UsuarioId, documento.Id, "EliminarDocumento", eliminadoEn,
+                        new { Eliminado = false },
+                        new { Eliminado = true, documento.UsuarioId, documento.EliminadoEnUtc }),
+                        cancellationToken);
+                }
+                catch
+                {
+                    documento.Eliminado = false;
+                    documento.EliminadoEnUtc = null;
+                    throw;
+                }
+
+                return ResultadoEliminacionDocumento.Eliminado();
+            }, cancellationToken);
         }
         catch
         {
-            // No dejar el objeto marcado si la persistencia no se completó.
-            documento.Eliminado = false;
-            documento.EliminadoEnUtc = null;
             return ResultadoEliminacionDocumento.ErrorPersistencia();
         }
-
-        return ResultadoEliminacionDocumento.Eliminado();
     }
 }

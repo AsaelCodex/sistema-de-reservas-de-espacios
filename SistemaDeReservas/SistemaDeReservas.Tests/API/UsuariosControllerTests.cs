@@ -29,8 +29,9 @@ public class UsuariosControllerTests
                 _tokens,
                 _colaCorreos,
                 "https://reservas.itla.edu.do"),
-            new SesionService(_repositorio, new Pbkdf2PasswordHasher(), _sesiones),
+            new SesionService(new FakeTransaccionOperaciones(), _repositorio, new Pbkdf2PasswordHasher(), _sesiones),
             new CambioContrasenaPropiaService(
+                new FakeTransaccionOperaciones(),
                 _repositorio, new Pbkdf2PasswordHasher(), _sesiones));
     }
 
@@ -42,7 +43,7 @@ public class UsuariosControllerTests
         var activacion = new ActivacionService(
             _repositorio, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
         await activacion.ActivarAsync(Assert.Single(_tokens.Tokens).Token);
-        var sesion = new SesionService(_repositorio, new Pbkdf2PasswordHasher(), _sesiones);
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _repositorio, new Pbkdf2PasswordHasher(), _sesiones);
         var resultado = await sesion.IniciarAsync(Correo, Contraseña);
         return resultado.Sesion!.Token;
     }

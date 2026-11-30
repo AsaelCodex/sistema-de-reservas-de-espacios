@@ -30,11 +30,11 @@ public class CambioContrasenaPropiaTests
             _repositorio, hasher, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
         _activacion = new ActivacionService(
             _repositorio, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
-        _sesion = new SesionService(_repositorio, hasher, _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _repositorio, hasher, _sesiones);
         _controller = new UsuariosController(
             _registro,
             _sesion,
-            new CambioContrasenaPropiaService(_repositorio, hasher, _sesiones));
+            new CambioContrasenaPropiaService(new FakeTransaccionOperaciones(), _repositorio, hasher, _sesiones));
     }
 
     [Fact]

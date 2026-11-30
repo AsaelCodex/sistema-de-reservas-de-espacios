@@ -26,7 +26,7 @@ public class CorreosControllerTests
 
     public CorreosControllerTests()
     {
-        var sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new CorreosController(new ListadoCorreosService(_cola));
         _filtro = new AutorizacionRolFilter(sesion);
     }

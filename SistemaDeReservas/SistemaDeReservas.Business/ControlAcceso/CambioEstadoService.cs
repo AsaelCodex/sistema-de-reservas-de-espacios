@@ -1,14 +1,18 @@
+using SistemaDeReservas.Business.Auditoria;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Users;
 
 namespace SistemaDeReservas.Business.ControlAcceso;
 
 public class CambioEstadoService
 {
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IUsuarioRepository _usuarios;
     private readonly ISesionRepository _sesiones;
 
-    public CambioEstadoService(IUsuarioRepository usuarios, ISesionRepository sesiones)
+    public CambioEstadoService(ITransaccionOperaciones transaccion, IUsuarioRepository usuarios, ISesionRepository sesiones)
     {
+        _transaccion = transaccion;
         _usuarios = usuarios;
         _sesiones = sesiones;
     }
@@ -29,20 +33,36 @@ public class CambioEstadoService
             return ResultadoCambioEstado.AutodesactivacionProhibida();
         }
 
-        var usuario = await _usuarios.ObtenerPorIdAsync(usuarioId, cancellationToken);
-        if (usuario is null)
+        return await _transaccion.ParaUsuarioAsync(usuarioId, async () =>
         {
-            return ResultadoCambioEstado.UsuarioNoEncontrado();
-        }
+            var usuario = await _usuarios.ObtenerPorIdAsync(usuarioId, cancellationToken);
+            if (usuario is null)
+            {
+                return ResultadoCambioEstado.UsuarioNoEncontrado();
+            }
 
-        usuario.Activo = activo.Value;
-        await _usuarios.ActualizarAsync(usuario, cancellationToken);
+            var anterior = usuario.Activo;
+            var nuevo = activo.Value;
+            var fechaUtc = DateTime.UtcNow;
+            if (anterior != nuevo)
+            {
+                usuario.Activo = nuevo;
+                await _usuarios.ActualizarAsync(usuario, cancellationToken);
+            }
 
-        if (!activo.Value)
-        {
-            await _sesiones.EliminarPorUsuarioAsync(usuarioId, cancellationToken);
-        }
+            if (!activo.Value)
+            {
+                await _sesiones.EliminarPorUsuarioAsync(usuarioId, cancellationToken);
+            }
 
-        return ResultadoCambioEstado.Actualizado(usuario);
+            if (anterior != nuevo)
+            {
+                await _transaccion.RegistrarAsync(EventoAuditoria.Crear<Usuario>(
+                    actorId, usuarioId, nuevo ? "ReactivarUsuario" : "DesactivarUsuario", fechaUtc,
+                    new { Activo = anterior }, new { Activo = nuevo }), cancellationToken);
+            }
+
+            return ResultadoCambioEstado.Actualizado(usuario);
+        }, cancellationToken);
     }
 }

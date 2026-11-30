@@ -30,6 +30,7 @@ public class ReportesControllerTests
     {
         _solicitudes = new FakeSolicitudPermisoRepository(_permisosOtorgados);
         _sesionService = new SesionService(
+            new FakeTransaccionOperaciones(),
             _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new ReportesController(
             _sesionService,

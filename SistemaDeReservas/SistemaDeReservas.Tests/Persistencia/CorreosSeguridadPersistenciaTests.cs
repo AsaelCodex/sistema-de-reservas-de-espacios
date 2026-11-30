@@ -60,6 +60,7 @@ public class CorreosSeguridadPersistenciaTests : BasePruebaPersistencia
         await using (var contexto = NuevoContexto())
         {
             var servicio = new RecuperacionContrasenaService(
+                new TransaccionOperaciones(contexto),
                 new UsuarioRepository(contexto),
                 new CodigoRecuperacionRepository(contexto),
                 new ColaCorreosRepository(contexto),
@@ -82,18 +83,20 @@ public class CorreosSeguridadPersistenciaTests : BasePruebaPersistencia
     [Trait("Requerimiento", "RD-09")]
     public async Task RestablecimientoAdministrativo_WithPreferenceDisabled_StillQueuesEmail()
     {
-        await CrearUsuarioAsync(Rol.Administrador);
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
         var usuario = await CrearUsuarioAsync();
         await DeshabilitarCorreoAsync(usuario.Id);
 
         await using (var contexto = NuevoContexto())
         {
             var servicio = new RestablecerContrasenaService(
+                new TransaccionOperaciones(contexto),
                 new UsuarioRepository(contexto),
                 new CodigoRecuperacionRepository(contexto),
-                new ColaCorreosRepository(contexto));
+                new ColaCorreosRepository(contexto),
+                new SesionRepository(contexto));
 
-            var resultado = await servicio.RestablecerAsync(usuario.Id);
+            var resultado = await servicio.RestablecerAsync(administrador.Id, usuario.Id);
             Assert.Equal(EstadoRestablecimiento.CodigoEnviado, resultado.Estado);
         }
 

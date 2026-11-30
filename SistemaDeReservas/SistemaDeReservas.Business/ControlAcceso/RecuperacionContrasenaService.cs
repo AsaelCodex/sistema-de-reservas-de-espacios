@@ -1,3 +1,5 @@
+using SistemaDeReservas.Business.Auditoria;
+using SistemaDeReservas.Core.Audit;
 using System.Net.Mail;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Users;
@@ -8,6 +10,7 @@ public class RecuperacionContrasenaService
 {
     private const int LongitudMaximaCorreo = 200;
 
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IUsuarioRepository _usuarios;
     private readonly ICodigoRecuperacionRepository _codigos;
     private readonly IColaCorreosRepository _colaCorreos;
@@ -15,12 +18,14 @@ public class RecuperacionContrasenaService
     private readonly ISesionRepository _sesiones;
 
     public RecuperacionContrasenaService(
+        ITransaccionOperaciones transaccion,
         IUsuarioRepository usuarios,
         ICodigoRecuperacionRepository codigos,
         IColaCorreosRepository colaCorreos,
         IPasswordHasher passwordHasher,
         ISesionRepository sesiones)
     {
+        _transaccion = transaccion;
         _usuarios = usuarios;
         _codigos = codigos;
         _colaCorreos = colaCorreos;
@@ -44,38 +49,16 @@ public class RecuperacionContrasenaService
         var correoNormalizado = valor.ToLowerInvariant();
         var usuario = await _usuarios.ObtenerPorCorreoAsync(correoNormalizado, cancellationToken);
 
-        if (usuario is not null)
+        if (usuario is null)
         {
-            await _codigos.EliminarPorUsuarioAsync(usuario.Id, cancellationToken);
-
-            var (codigo, emitidoEn, vencimientoEn) = RecuperacionContrasena.CrearCodigo();
-
-            await _codigos.GuardarAsync(new CodigoRecuperacion
-            {
-                Id = Guid.NewGuid(),
-                UsuarioId = usuario.Id,
-                Codigo = codigo,
-                EmitidoEn = emitidoEn,
-                VencimientoEn = vencimientoEn,
-                UsadoEn = null
-            }, cancellationToken);
-
-            await _colaCorreos.EncolarAsync(new CorreoEnCola
-            {
-                Id = Guid.NewGuid(),
-                Destinatario = usuario.Correo,
-                Asunto = RecuperacionContrasena.AsuntoCorreo,
-                Cuerpo = RecuperacionContrasena.ConstruirCuerpoCorreo(
-                    usuario.Nombre, codigo, vencimientoEn),
-                Estado = EstadoCorreo.Pendiente,
-                Intentos = 0,
-                FechaCreacion = emitidoEn,
-                FechaEnvio = null,
-                UltimoError = null
-            }, cancellationToken);
+            return ResultadoRecuperacion.Iniciado();
         }
 
-        return ResultadoRecuperacion.Iniciado();
+        return await _transaccion.ParaUsuarioAsync(usuario.Id, async () =>
+        {
+            await RecuperacionContrasena.EmitirAsync(usuario, _codigos, _colaCorreos, cancellationToken);
+            return ResultadoRecuperacion.Iniciado();
+        }, cancellationToken);
     }
 
     public async Task<ResultadoCambioContrasena> CambiarContrasenaAsync(
@@ -115,45 +98,63 @@ public class RecuperacionContrasenaService
             return ResultadoCambioContrasena.CodigoInvalido();
         }
 
-        var registro = await _codigos.ObtenerPorUsuarioAsync(usuario.Id, cancellationToken);
-        if (registro is null)
+        return await _transaccion.ParaUsuarioAsync(usuario.Id, async () =>
         {
-            return ResultadoCambioContrasena.CodigoInvalido();
-        }
+            var registro = await _codigos.ObtenerPorUsuarioAsync(usuario.Id, cancellationToken);
+            if (registro is null)
+            {
+                return ResultadoCambioContrasena.CodigoInvalido();
+            }
 
-        if (registro.UsadoEn is not null)
-        {
-            return ResultadoCambioContrasena.CodigoYaUsado();
-        }
+            if (registro.UsadoEn is not null)
+            {
+                return ResultadoCambioContrasena.CodigoYaUsado();
+            }
 
-        if (registro.VencimientoEn <= DateTime.UtcNow)
-        {
-            return ResultadoCambioContrasena.CodigoVencido();
-        }
+            var fechaUtc = DateTime.UtcNow;
+            if (registro.VencimientoEn <= fechaUtc)
+            {
+                return ResultadoCambioContrasena.CodigoVencido();
+            }
 
-        if (registro.Intentos >= RecuperacionContrasena.LimiteIntentos)
-        {
-            return ResultadoCambioContrasena.CodigoAgotado();
-        }
+            if (registro.Intentos >= RecuperacionContrasena.LimiteIntentos)
+            {
+                return ResultadoCambioContrasena.CodigoAgotado();
+            }
 
-        if (!string.Equals(registro.Codigo, valorCodigo, StringComparison.Ordinal))
-        {
-            registro.Intentos++;
+            if (!string.Equals(registro.Codigo, valorCodigo, StringComparison.Ordinal))
+            {
+                registro.Intentos++;
+                await _codigos.ActualizarAsync(registro, cancellationToken);
+
+                return registro.Intentos >= RecuperacionContrasena.LimiteIntentos
+                    ? ResultadoCambioContrasena.CodigoAgotado()
+                    : ResultadoCambioContrasena.CodigoInvalido();
+            }
+
+            if (_passwordHasher.Verificar(contrasena, usuario.ContraseñaHash))
+            {
+                return ResultadoCambioContrasena.DatosInvalidos(
+                    "La contraseña nueva debe ser distinta de la anterior.");
+            }
+
+            var forzado = usuario.RestablecimientoForzadoPendiente;
+            var origen = forzado ? "Administrador" : "Usuario";
+            usuario.RestablecimientoForzadoPendiente = false;
+            usuario.ContraseñaHash = _passwordHasher.Hash(contrasena);
+            await _usuarios.ActualizarAsync(usuario, cancellationToken);
+
+            registro.UsadoEn = fechaUtc;
             await _codigos.ActualizarAsync(registro, cancellationToken);
 
-            return registro.Intentos >= RecuperacionContrasena.LimiteIntentos
-                ? ResultadoCambioContrasena.CodigoAgotado()
-                : ResultadoCambioContrasena.CodigoInvalido();
-        }
+            await _sesiones.EliminarPorUsuarioAsync(usuario.Id, cancellationToken);
 
-        usuario.ContraseñaHash = _passwordHasher.Hash(contrasena);
-        await _usuarios.ActualizarAsync(usuario, cancellationToken);
+            await _transaccion.RegistrarAsync(EventoAuditoria.Crear<Usuario>(
+                usuario.Id, usuario.Id, forzado ? "CompletarRestablecimientoForzado" : "RecuperarContrasena",
+                fechaUtc, new { Origen = origen, Credencial = forzado ? "Bloqueada" : "Vigente" },
+                new { Origen = origen, Credencial = "Reemplazada" }), cancellationToken);
 
-        registro.UsadoEn = DateTime.UtcNow;
-        await _codigos.ActualizarAsync(registro, cancellationToken);
-
-        await _sesiones.EliminarPorUsuarioAsync(usuario.Id, cancellationToken);
-
-        return ResultadoCambioContrasena.Cambiado();
+            return ResultadoCambioContrasena.Cambiado();
+        }, cancellationToken);
     }
 }

@@ -411,6 +411,9 @@ namespace SistemaDeReservas.Infrastructure.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(true);
 
+                    b.Property<bool>("RestablecimientoForzadoPendiente")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Rol")
                         .HasColumnType("int");
 

@@ -52,7 +52,7 @@ public class ReservasControllerTests
 
     public ReservasControllerTests()
     {
-        _sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new ReservasController(
             new CrearReservaService(
                 _reservas,

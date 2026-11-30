@@ -30,7 +30,7 @@ public class SolicitudesPermisosTests
     public SolicitudesPermisosTests()
     {
         _solicitudes = new FakeSolicitudPermisoRepository(_permisosOtorgados);
-        var sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         var notificacionesEvento = new NotificacionesEventoService(_usuarios);
         _controller = new SolicitudesPermisosController(
             new CrearSolicitudPermisoService(

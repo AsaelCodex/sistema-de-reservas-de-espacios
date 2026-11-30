@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using SistemaDeReservas.Core.Audit;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -85,6 +86,8 @@ public sealed class DocumentosHttpTests : IAsyncLifetime
             {
                 builder.ConfigureTestServices(services =>
                 {
+                    services.RemoveAll<ITransaccionOperaciones>();
+                    services.AddScoped<ITransaccionOperaciones, FakeTransaccionOperaciones>();
                     services.RemoveAll<IDocumentoRepository>();
                     services.AddSingleton<IDocumentoRepository>(_documentos);
                     services.RemoveAll<IUsuarioRepository>();

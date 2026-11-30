@@ -1,3 +1,5 @@
+using SistemaDeReservas.Business.Auditoria;
+using SistemaDeReservas.Core.Audit;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SistemaDeReservas.Core.Documents;
@@ -17,12 +19,14 @@ public class SubirDocumentoService
 
     private static readonly char[] SeparadoresDeRuta = { '/', '\\', ':' };
 
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IDocumentoRepository _documentos;
     private readonly IAlmacenDocumentos _almacen;
     private readonly long _limiteBytes;
     private readonly ILogger<SubirDocumentoService> _logger;
 
     public SubirDocumentoService(
+        ITransaccionOperaciones transaccion,
         IDocumentoRepository documentos,
         IAlmacenDocumentos almacen,
         long limiteBytes = LimitePredeterminadoBytes,
@@ -35,6 +39,7 @@ public class SubirDocumentoService
                 "El límite de subida debe ser positivo.");
         }
 
+        _transaccion = transaccion;
         _documentos = documentos;
         _almacen = almacen;
         _limiteBytes = limiteBytes;
@@ -135,7 +140,23 @@ public class SubirDocumentoService
 
         try
         {
-            await _documentos.GuardarAsync(documento, cancellationToken);
+            return await _transaccion.ParaDocumentoAsync(documento.Id, async () =>
+            {
+                await _documentos.GuardarAsync(documento, cancellationToken);
+                await _transaccion.RegistrarAsync(EventoAuditoria.Crear<Documento>(
+                    actor.UsuarioId, documento.Id, "SubirDocumento", documento.FechaSubidaUtc,
+                    new { Existe = false },
+                    new
+                    {
+                        Existe = true,
+                        documento.NombreOriginal,
+                        documento.Tipo,
+                        documento.TamanoBytes,
+                        documento.UsuarioId,
+                        Eliminado = false
+                    }), cancellationToken);
+                return ResultadoSubidaDocumento.Subido(documento);
+            }, cancellationToken);
         }
         catch (Exception excepcion)
         {
@@ -165,8 +186,6 @@ public class SubirDocumentoService
 
             return ResultadoSubidaDocumento.ErrorPersistencia();
         }
-
-        return ResultadoSubidaDocumento.Subido(documento);
     }
 
     private static string? ValidarNombre(string nombre)

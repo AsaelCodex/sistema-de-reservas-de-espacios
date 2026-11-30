@@ -58,9 +58,16 @@ public class AdministracionUsuariosController : ControllerBase
     public async Task<IActionResult> PutRol(
         Guid id,
         [FromBody] CambiarRolRequest? request,
+        [FromHeader(Name = "Authorization")] string? authorization,
         CancellationToken cancellationToken)
     {
-        var resultado = await _cambioRol.CambiarRolAsync(id, request?.Rol, cancellationToken);
+        var consulta = await _sesion.ConsultarUsuarioAsync(authorization, cancellationToken);
+        if (consulta.Estado == EstadoConsulta.Rechazado || consulta.Usuario is null)
+        {
+            return StatusCode(StatusCodes.Status401Unauthorized, new { mensaje = consulta.Mensaje });
+        }
+
+        var resultado = await _cambioRol.CambiarRolAsync(consulta.Usuario.Id, id, request?.Rol, cancellationToken);
 
         return resultado.Estado switch
         {
@@ -120,9 +127,16 @@ public class AdministracionUsuariosController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> PutContrasena(
         Guid id,
+        [FromHeader(Name = "Authorization")] string? authorization,
         CancellationToken cancellationToken)
     {
-        var resultado = await _restablecer.RestablecerAsync(id, cancellationToken);
+        var consulta = await _sesion.ConsultarUsuarioAsync(authorization, cancellationToken);
+        if (consulta.Estado == EstadoConsulta.Rechazado || consulta.Usuario is null)
+        {
+            return StatusCode(StatusCodes.Status401Unauthorized, new { mensaje = consulta.Mensaje });
+        }
+
+        var resultado = await _restablecer.RestablecerAsync(consulta.Usuario.Id, id, cancellationToken);
 
         return resultado.Estado switch
         {
