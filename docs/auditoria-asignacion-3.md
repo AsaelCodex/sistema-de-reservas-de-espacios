@@ -174,3 +174,120 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build --results-directo
 | `a3-04-suite-completa.trx` | 839 aprobadas, 0 fallidas, 0 omitidas. Incluye H01, H02 y H03. |
 
 H03 queda corregido y verificado en el espacio de trabajo. El commit de H03, la revisión transversal y los seis frentes acumulados siguen pendientes.
+
+## A3-05 · Verificación de cierre
+
+Rama `feature/asignacion-3-auditoria`. Al inicio, H01 y H02 estaban en sus commits y H03 estaba pendiente. Se revisó el diff de H03 y sus TRX de A3-04 (1 fallo antes, 3 aprobadas después y 229 relacionadas). La suite estricta anterior tenía 839 aprobadas. El único cambio de producción incorporado en A3-05 fue registrar la corrección ya verificada de H03 en su propio commit. Se encontró el PDF del Core, pero el PDF específico de la Asignación 3 no estaba disponible en el repositorio. Se usó el alcance indicado por el usuario junto con los requisitos y criterios de P5.
+
+### Regresiones contra el padre real
+
+| Hallazgo | SHA de corrección | SHA padre | Prueba trasladada desde la corrección | Resultado previo observado | Resultado sobre la corrección |
+|---|---|---|---|---|---|
+| H01 | `01e4c2c52f860de60e2e6569624251c1c89ff3eb` | `66a94c01e4ae68156db0672b92c445995e3cfd04` | `Auditoria/A3H01ErrorCorreoExpuestoTests.cs` | 3 fallos. El procesador guardó la ruta ficticia y el listado y el detalle devolvieron la subcadena prohibida. | 3 aprobadas. |
+| H02 | `8620dfa60b5e7046b74cf07a552caa6340648b7b` | `01e4c2c52f860de60e2e6569624251c1c89ff3eb` | `Persistencia/A3H02ReporteDuracionPersistenciaTests.cs` | 1 fallo. `Expected: 1,00`, `Actual: 1,01`. | La reproducción y los dos casos adicionales aprobaron. |
+| H03 | `4f1f5d4db5e7544cdda418c937ec6b198ba63845` | `8620dfa60b5e7046b74cf07a552caa6340648b7b` | `Persistencia/A3H03SolicitudDuplicadaConcurrentePersistenciaTests.cs` | 1 fallo. Dos lecturas negativas, una creación, SQL 2601 en la otra y una única solicitud, notificación y correo. | La reproducción y los dos casos adicionales aprobaron. |
+
+Las rutas de las pruebas son relativas a `SistemaDeReservas/SistemaDeReservas.Tests`. En cada caso se creó el worktree con `git worktree add --detach <worktree> <SHA padre>` y se copió desde el árbol corregido la clase de la tabla a la misma ruta relativa. En H01 fue necesario crear primero la carpeta `Auditoria`. El intento inicial sin la carpeta no trasladó la prueba y quedó fuera de la evidencia funcional. La repetición con la carpeta y el archivo correctos produjo los tres fallos esperados. Desde la raíz de cada worktree se ejecutó la línea correspondiente, con `$baseA3` apuntando al directorio absoluto `TestResults/A3` de la rama activa.
+
+```powershell
+$env:REQUIERE_PERSISTENCIA = '1'
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~A3H01" --results-directory $baseA3 --logger "trx;LogFileName=h01-padre-real.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~A3H02_Reporte_NoDebeInflarHorasPorSegundosIncompletos" --results-directory $baseA3 --logger "trx;LogFileName=h02-padre-real.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~A3H03_CreacionConcurrenteDuplicada_NoDebeLanzarExcepcion" --results-directory $baseA3 --logger "trx;LogFileName=h03-padre-real.trx"
+```
+
+### Revisión transversal
+
+| Requisito | Alcance y evidencia |
+|---|---|
+| RD-02 | Revisión de controladores de notificaciones, correos y reportes. La comparación de propietario y la orquestación de entregas están en los servicios. El cálculo agregado está en los repositorios y el redondeo de presentación en el servicio. |
+| RD-03 | Revisión de referencias de proyecto. Core carece de referencias a Business, Infrastructure y API. Las pruebas estrictas construyen los proyectos y ejercitan sus puertos. |
+| RD-06 | `NotificacionesHttpTests`, `CorreosHttpTests` y `ReportesHttpTests`. La sesión delimita la bandeja, la marcación, la consulta administrativa y el conjunto que entra a los reportes. |
+| RD-07 | Revisión del enlace de modelos y validación de filtros y rangos. La suite verifica respuestas 400 con filtros o cuerpos inválidos, rangos invertidos y fechas con hora. Los extremos válidos del calendario se aceptan. |
+| RD-08 | H01 verifica que listado y detalle presenten un diagnóstico seguro, incluso para un correo histórico. Véase también la observación independiente sobre el aviso del transporte de archivo. |
+| RD-10 | Se revisaron las fuentes de configuración de SQL, SMTP y WeatherAPI. `git ls-files -- .env` y `git log --all --format=%H -- .env` no devolvieron coincidencias. Se hizo una búsqueda histórica acotada de patrones de claves privadas y tokens conocidos sin mostrar valores y excluyendo `.env`. No hubo coincidencias en ese conjunto de patrones. |
+| RD-11 | El procesador y los eventos usan instantes UTC. En LocalDB se verificó el intervalo semiabierto para `CreadaEn` y el intervalo inclusivo de fechas de calendario para las reservas, además de la precisión de `time(7)` y el límite `MaxValue`. |
+
+| Escenario | Capa ejercitada | Resultado |
+|---|---|---|
+| Propias y ajenas | HTTP en proceso y LocalDB | La bandeja devuelve solo las propias. La marcación propia es idempotente, la ajena devuelve 403 y no cambia la fila. |
+| Preferencia desactivada | HTTP en proceso y LocalDB | Se conserva la notificación interna sin correo. Los correos de seguridad se siguen encolando. |
+| Sin Administradores activos | Servicio y LocalDB | Se persiste la solicitud y quedan cero entregas. |
+| Atomicidad y simultaneidad | LocalDB | Rollback ante escritura inducida y carrera H03 con una creación, un conflicto y una entrega persistida. |
+| Reintentos y procesamiento consecutivo | Servicio y LocalDB | Tres fallos llevan a `Fallido`, la cuarta ejecución no envía y dos ejecuciones consecutivas con éxito escriben un solo envío. |
+| Entradas vacías o fuera de rango | HTTP en proceso, servicio y LocalDB | Se rechazan con 400 las consultas de reportes inválidas y las preferencias ausentes o de tipo incorrecto. El rango válido en el extremo del calendario se ejecuta sin desbordar. |
+| Reportes vacíos, límites y aislamiento | HTTP en proceso y LocalDB | Grupo vacío y totales cero para el período vacío, límites incluidos según el tipo de fecha y datos agregados solo del propietario para Estándar. `usuarioId` y `todos` no amplían el alcance. |
+
+Casos representativos aprobados en la suite estricta: `NotificacionesHttpTests.Get_WithOwnSession_ReturnsOnlyOwnNotificationsWithFilters`, `Put_ForeignNotification_ReturnsForbiddenWithoutChanges`, `NotificacionesEventosHttpTests.CrearSolicitud_WithAdminPreferenceDisabled_OnlyCreatesNotification`, `EventosNotificacionesPersistenciaTests.CrearSolicitud_WithoutActiveAdmins_PersistsRequestOnly` y `CrearSolicitud_WhenBusinessWriteFails_RollsBackNotificationAndEmail`. En cola corrieron `ColaCorreosPersistenciaTests.Procesar_ThreeFailuresInDatabase_MarksFailedAndFourthDoesNotRetry` y `Procesar_TwiceAcrossNewContexts_SendsOnceAndDoesNotDuplicate`. En reportes corrieron `ReportesHttpTests.Reportes_ConQueryDeFechasInvalida_Responden400`, `Reportes_ParametrosDeClienteUsuarioIdOTodos_NoAmplianAlcanceDeEstandar` y `ReportesPersistenciaTests.Reportes_EnSqlServer_SoportanDiaUnicoYExtremoMaxValueSinExcepcion`. Las pruebas HTTP en proceso usan sus dependencias de prueba y se distinguen del recorrido sobre contenedores.
+
+### Observación adicional · A3-O01
+
+**Ruta absoluta en el aviso de respaldo de correo. Gravedad baja. Estado abierto, sin corrección.** `ConfiguracionCorreoSmtp.CrearEnvioCorreo` incluye el directorio configurado en un aviso al seleccionar el transporte por archivo. Con SMTP deshabilitado en el proyecto Compose aislado, la comprobación del log de la API devolvió `Aviso de respaldo con ruta absoluta: True`. AGENTS.md §8 prohíbe incluir rutas del sistema en los logs.
+
+La revisión previa de errores cubría excepciones del transporte, el procesador y las respuestas administrativas. El caso quedó fuera de esa cobertura porque lo produce un aviso de configuración, incluso sin un fallo de envío. La superficie observada fue el log operativo del contenedor. Un lector del log puede conocer la distribución del sistema de archivos. La ruta observada pertenece al entorno aislado y el aviso contiene el directorio, sin contenido de correos ni credenciales.
+
+Se propone aplazar la corrección porque la exposición comprobada requiere acceso al log operativo y se limita al directorio configurado para el modo de archivo. El síntoma no afecta al procesamiento ni a la entrega de la cola, y puede corregirse de forma independiente manteniendo el aviso y omitiendo su argumento de ruta. Esta justificación técnica no constituye aceptación del riesgo. El criterio preventivo añadido a RF-NOT-11 exige revisar el aviso al arrancar con un directorio absoluto ficticio y SMTP deshabilitado.
+
+### Recorrido acumulado en contenedores
+
+Se preparó un proyecto Compose con nombre único, SQL Server y volúmenes exclusivos, y la API en el puerto local 51497. Se usaron valores de prueba generados en memoria para `SQLSERVER_SA_PASSWORD` y `ADMINISTRADOR_INICIAL_CONTRASENA`, una cuenta de Administrador de prueba y un archivo vacío explícito con `--env-file`. El archivo `.env` del usuario quedó fuera del recorrido. Los tokens, códigos y contenidos de los correos de prueba se usaron en memoria.
+
+Para repetirlo, usar el `docker-compose.yml` de README con un proyecto nuevo y un override que reemplace el puerto de API por `127.0.0.1:51497:8080` y ajuste `App__PublicBaseUrl` a ese puerto. Definir el Administrador inicial y la contraseña de SQL Server en el entorno del proceso, con SMTP deshabilitado. El argumento `--env-file` apunta a un archivo vacío elegido para la prueba. Los comandos de arranque y reinicio fueron los siguientes.
+
+```powershell
+$composeA3 = @('compose','--env-file',$archivoVacio,'-p',$proyectoA3,'-f','docker-compose.yml','-f',$overrideA3)
+docker @composeA3 up --build -d --wait --wait-timeout 210
+docker @composeA3 down
+docker @composeA3 up -d --wait --wait-timeout 210
+docker @composeA3 down
+```
+
+En un primer arranque se cortó una conexión inicial y se añadió espera de disponibilidad HTTP. La segunda corrida alcanzó la API y el arnés esperaba 200 al iniciar sesión, aunque el contrato devuelve 201. Ambas incidencias quedaron fuera de la evidencia de los seis frentes.
+
+La tercera corrida terminó con los seis frentes aprobados. Se usó SQL Server en contenedor y el worker real con transporte de archivo. Estos resultados son independientes de los casos unitarios, HTTP en proceso y LocalDB.
+
+| Frente | Acciones sobre la aplicación arrancada | Resultado |
+|---|---|---|
+| 1. Registro y activación | `POST /api/usuarios`, lectura del `.eml` del worker, consulta administrativa de cola y `GET /activar` con el token del correo. | Registro 201, cola `Enviado`, activación 200. |
+| 2. Sesión y rol | `POST /api/sesiones`, consulta a `GET /api/correos` como Estándar, `DELETE /api/sesiones` y consulta posterior a `GET /api/usuarios/yo` con la sesión retirada. | Inicio 201, cola 403, cierre exitoso y sesión anterior 401. |
+| 3. Recuperación | `POST /api/recuperacion-contrasena`, lectura del código de su `.eml`, `POST /api/recuperacion-contrasena/cambio` y dos intentos de inicio. | Recuperación y cambio 200, clave anterior 401, inicio con clave nueva 201. |
+| 4. Solicitudes | Dos creaciones de solicitantes diferentes. Duplicar una pendiente, aprobar una y rechazar la otra. Intentar rechazar la primera después de aprobarla. | Creaciones 201, duplicado 409, aprobación y rechazo 200, transición prohibida 409. |
+| 5. Reservas | Crear con el permiso obtenido, confirmar como Administrador y repetir la confirmación. | Creación 201, confirmación 200, transición repetida 409. |
+| 6. Documento | Subir por `POST /api/documentos` con el campo multipart `archivo`, descargar, ejecutar `down` y volver a ejecutar `up` con mismo proyecto y volúmenes. Iniciar sesión y descargar el mismo ID. | Subida 201, ambas descargas 200 y comparación byte a byte idéntica. 17 bytes, SHA-256 `4c573907621176123171699cc462795a788a3ea4dd0126278412301b806f5b2c`. |
+
+**Validación en el flujo público.** En la misma corrida, `POST /api/usuarios` con el correo ficticio `sin-arroba` devolvió 400. Las dos consultas administrativas de cola alrededor del intento tenían el mismo conjunto de IDs.
+
+Se detuvieron los contenedores de prueba con `down` y se conservaron los volúmenes nombrados. Los comandos y extractos son suficientes para cotejar la evidencia sin añadir los TRX ni las credenciales transitorias al repositorio.
+
+### Destinatario inválido en la cola
+
+Se ejecutó `dotnet run --project TestResults/A3/sonda-destinatario/sonda.csproj`. La sonda local fue un proyecto de consola temporal en .NET 10 con referencia al proyecto de pruebas. Para reproducirla, preparar dos instancias independientes de `FakeColaCorreosRepository` y encolar en cada una un `CorreoEnCola` con ID nuevo, destinatario `sin-arroba`, asunto y cuerpo ficticios, estado `Pendiente`, cero intentos y fecha UTC. Conectar cada cola a un `ProcesadorColaCorreos` real.
+
+- **Archivo.** Usar `ArchivoEnvioCorreo` con un directorio de prueba vacío y llamar una vez a `ProcesarAsync`. Devolvió 1, dejó el correo `Enviado` con 0 intentos y error nulo. Se creó un único `.eml` y se comprobó su cabecera `To: sin-arroba`.
+- **SMTP.** Usar `SmtpEnvioCorreo` con host `127.0.0.1`, puerto `1`, remitente ficticio válido, sin credenciales ni SSL. La llamada directa a `EnviarAsync` lanzó `FormatException` al construir el destinatario, antes de enviar. Ejecutar cuatro veces `ProcesarAsync` sobre la cola independiente. Todas devolvieron 0. El correo quedó `Pendiente` tras los intentos 1 y 2, pasó a `Fallido` con 3 intentos y siguió en ese estado durante el cuarto ciclo. El último error fue el mensaje público controlado.
+
+El respaldo por archivo acredita la escritura del artefacto local. SMTP valida la dirección antes de iniciar el envío. La diferencia observada es coherente con el propósito de demostración del respaldo y con los criterios de intentos, estado y último error de RF-NOT-09 a RF-NOT-11. El escenario no confirmó un defecto adicional. No se usó una base de datos, se modificaron cuentas ni se contactó a un servidor SMTP externo. El ensayo acredita el procesador y los transportes reales con un repositorio falso.
+
+### Suite estricta y trazabilidad
+
+Se ejecutó desde la raíz, después del commit de H03, en un proceso de PowerShell con `REQUIERE_PERSISTENCIA=1`.
+
+```powershell
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --results-directory TestResults/A3 --logger "trx;LogFileName=a3-05-suite-final.trx"
+```
+
+Extracto seguro de la corrida final: `Con error: 0, Superado: 839, Omitido: 0, Total: 839`. Los nueve casos de H01, H02 y H03 aprobaron. La corrida final es distinta de los 839 casos aprobados en A3-04, de la primera corrida de referencia con 829 aprobadas y un timeout, de la repetición individual de esa migración y de la segunda corrida de referencia con 830 aprobadas. Los TRX permanecen locales y los resultados y comandos anteriores permiten revisar la evidencia desde un clon. Los cambios posteriores de A3-05 son documentales.
+
+**Dictamen.** La rama está lista para revisión por PR de las tres correcciones una vez revisada e incorporada esta documentación. A3-O01 queda abierto por separado. El contraste directo con el PDF específico queda pendiente de su disponibilidad.
+
+### Contraste final con la Asignación 3
+
+| Entregable | Evidencia y alcance |
+|---|---|
+| Tres hallazgos con requisito, gravedad, reproducción y evidencia | Las fichas de A3-01 cubren H01 (notificaciones), H02 (reportes) y H03 (solicitudes y entregas). A3-O01 tiene un registro independiente. |
+| Un commit por corrección y regresiones antes/después | La tabla de padres reales identifica los tres commits. Las reproducciones fallaron por la causa funcional y los nueve casos de regresión aprobaron en la suite final. |
+| Bitácora y prevención | La bitácora enlaza instrucciones, alcance entregado, causa de omisión, responsable de la corrección, SHA y verificación. RF-NOT-11, D-REP-06 y N-15 documentan los criterios incorporados. |
+| Comando único de pruebas | README mantiene `dotnet test SistemaDeReservas/SistemaDeReservas.sln` como comando principal. El TRX final registra 839 casos, 55 del grupo de persistencia y 784 restantes. |
+| Arranque y seis frentes acumulados | Los seis pasaron contra la API y SQL Server en Compose. La integridad del documento se comprobó tras `down` y `up` con los mismos volúmenes. |
+
+El contraste se hizo con el alcance comunicado por el usuario, incluida la posibilidad de aplazar un hallazgo de gravedad baja con justificación. El PDF específico de la Asignación 3 sigue sin estar disponible para cotejo directo.

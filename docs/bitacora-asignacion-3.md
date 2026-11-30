@@ -1,6 +1,8 @@
 # Bitácora de la Asignación 3
 
-## A3-02 · A3-H01
+## A3-02 · A3-H01 · Ruta interna en el error de correo
+
+**Gravedad media.** Corrección de Codex a petición del usuario.
 
 **Pedido de origen documentado.** RF-NOT-11 exigía que un Administrador pudiera conocer el estado, los intentos, las fechas y el último error de cada correo. RD-08 ya exigía mensajes comprensibles y sin detalles internos. Los [criterios de P5](criterios-notificaciones-reportes.md#rf-not-11--el-administrador-consulta-el-estado-de-la-cola) concretaron el listado y el detalle. Esos documentos respaldan el alcance original. El registro disponible de OpenCode consiste en las pruebas iniciales recibidas para A3-01.
 
@@ -18,7 +20,9 @@
 
 **Commit local de H01.** `01e4c2c52f860de60e2e6569624251c1c89ff3eb` (`fix(A3-H01): protege errores de correo`).
 
-## A3-03 · A3-H02
+## A3-03 · A3-H02 · Duración imprecisa en el reporte
+
+**Gravedad media.** Corrección de Codex a petición del usuario.
 
 **Pedido de origen documentado.** RF-REP-02 exige un reporte que responda una pregunta del negocio y RF-REP-03 exige agregación real. D-REP-02 eligió las horas por espacio y D-REP-06 definió el redondeo al proyectar.
 
@@ -34,7 +38,9 @@
 
 **Commit local de H02.** `8620dfa60b5e7046b74cf07a552caa6340648b7b` (`fix(A3-H02): conserva precision de duraciones`).
 
-## A3-04 · A3-H03
+## A3-04 · A3-H03 · Conflicto concurrente sin controlar
+
+**Gravedad media.** Corrección de Codex a petición del usuario.
 
 **Pedido de origen documentado.** RF-GP-01 define la creación en estado pendiente. D-GP-05 limita las solicitudes pendientes por usuario y permiso. N-12 de P5 exige un conflicto controlado sin una segunda entrega. RF-NOT-01 y D-NOT-09 vinculan la creación ganadora y sus entregas atómicas.
 
@@ -47,3 +53,19 @@
 **Verificación.** Los resultados y comandos antes y después constan en la sección A3-04. [Auditoría](auditoria-asignacion-3.md#a3-04--corrección-de-h03)
 
 **Criterio preventivo.** N-15 exige sincronizar después de ambas lecturas SQL negativas, comprobar los dos resultados de negocio, la entrega única, la limpieza del contexto y la propagación de otros fallos de persistencia.
+
+**Commit local de H03.** `4f1f5d4db5e7544cdda418c937ec6b198ba63845` (`fix(A3-H03): controla solicitudes concurrentes`).
+
+## A3-05 · Verificación de cierre
+
+Codex ejecutó las regresiones versionadas sobre el padre real de cada commit, copiando únicamente la clase de prueba correspondiente a un worktree separado. Los tres resultados antes y después, los comandos reproducibles y la cobertura transversal se registran en la [auditoría de A3-05](auditoria-asignacion-3.md#a3-05--verificación-de-cierre).
+
+### A3-O01 · Ruta absoluta en el aviso de respaldo de correo
+
+**Gravedad baja. Estado abierto, sin corrección.** AGENTS.md §8 exige mantener las rutas del sistema fuera de los logs. El transporte de respaldo avisa de su selección y actualmente incluye el directorio absoluto configurado.
+
+**Detección y vacío de revisión.** Codex observó el aviso en el log de la API en Docker aislado con SMTP deshabilitado. El chequeo del log devolvió `Aviso de respaldo con ruta absoluta: True`. La revisión anterior cubría excepciones de envío y respuestas de la cola, así que el aviso de selección inicial del transporte podía pasar inadvertido.
+
+**Impacto y aplazamiento.** El aviso revela el directorio a quien ya puede consultar el log operativo. La observación se limita a esa ruta y el procesamiento de la cola siguió funcionando. Suprimir el argumento del aviso es un cambio independiente de los estados, reintentos y entregas verificados en A3-05. Se documenta la justificación del aplazamiento y queda pendiente la corrección. No hay constancia de aceptación de riesgo.
+
+**Prevención.** Se incorporó a RF-NOT-11 la comprobación preventiva del arranque con SMTP deshabilitado y directorio absoluto ficticio, con un aviso operativo que omita la ruta. [Criterios](criterios-notificaciones-reportes.md#rf-not-11--el-administrador-consulta-el-estado-de-la-cola)

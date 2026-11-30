@@ -626,6 +626,10 @@ consultar la cola y saber qué pasó con cualquier correo.
   sus metadatos sin reescribirlos.
 - La respuesta no incluye credenciales SMTP, contraseñas ni cuerpos con
   secretos.
+- A3-O01 (AGENTS.md §8): comprobar también el arranque con SMTP deshabilitado
+  y un directorio absoluto ficticio. El aviso operativo debe indicar que se
+  usa el respaldo por archivo sin incluir el valor del directorio. Esta
+  comprobación sigue pendiente de cumplimiento hasta corregir A3-O01.
 - Se mantiene el límite actual de 200 correos en `GET /api/correos`.
 - Un correo antiguo que haya quedado fuera de los 200 más recientes puede
   consultarse de forma protegida mediante `GET /api/correos/{id}` (solo
