@@ -24,7 +24,7 @@ public class SesionesControllerTests
 
     public SesionesControllerTests()
     {
-        _sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new SesionesController(_sesion);
     }
 

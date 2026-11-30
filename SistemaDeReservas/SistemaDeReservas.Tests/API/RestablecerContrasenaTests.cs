@@ -26,6 +26,7 @@ public class RestablecerContrasenaTests
     private readonly FakeTokenActivacionRepository _tokens = new();
     private readonly FakeCodigoRecuperacionRepository _codigos = new();
     private readonly FakeColaCorreosRepository _colaCorreos = new();
+    private readonly FakeTransaccionOperaciones _transaccion = new();
     private readonly Pbkdf2PasswordHasher _hasher = new();
     private readonly RegistroUsuarioService _registro;
     private readonly ActivacionService _activacion;
@@ -40,27 +41,29 @@ public class RestablecerContrasenaTests
             _usuarios, _hasher, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
         _activacion = new ActivacionService(
             _usuarios, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
-        _sesion = new SesionService(_usuarios, _hasher, _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, _hasher, _sesiones);
         _recuperacion = new RecuperacionContrasenaController(
             new RecuperacionContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, _codigos, _colaCorreos, _hasher, _sesiones));
         _controller = new AdministracionUsuariosController(
-            new CambioRolService(_usuarios),
+            new CambioRolService(new FakeTransaccionOperaciones(), _usuarios),
             _sesion,
-            new CambioEstadoService(_usuarios, _sesiones),
+            new CambioEstadoService(new FakeTransaccionOperaciones(), _usuarios, _sesiones),
             new ListadoUsuariosService(_usuarios),
-            new RestablecerContrasenaService(_usuarios, _codigos, _colaCorreos));
+            new RestablecerContrasenaService(_transaccion, _usuarios, _codigos, _colaCorreos, _sesiones));
         _filtro = new AutorizacionRolFilter(_sesion);
     }
 
     [Fact]
     [Trait("Requerimiento", "RF-CA-13")]
-    public async Task Admin_ForcedReset_EnqueuesCodeWithoutChangingPassword()
+    public async Task Admin_ForcedReset_EnqueuesCodeAndBlocksOldPassword()
     {
         var usuario = await RegistrarYActivarAsync(Correo);
-        await CrearUsuarioAsync(Rol.Administrador);
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
 
-        var resultado = await _controller.PutContrasena(usuario.Id, CancellationToken.None);
+        var resultado = await _controller.PutContrasena(usuario.Id,
+            $"Bearer {await AbrirSesionAsync(administrador)}", CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(resultado);
 
@@ -73,8 +76,11 @@ public class RestablecerContrasenaTests
         Assert.Equal(EstadoCorreo.Pendiente, correo.Estado);
         Assert.Contains(codigo.Codigo, correo.Cuerpo);
 
-        var actualizado = await _usuarios.ObtenerPorIdAsync(usuario.Id);
-        Assert.True(_hasher.Verificar(Contraseña, actualizado!.ContraseñaHash));
+        var login = await _sesion.IniciarAsync(Correo, Contraseña);
+        Assert.Equal(EstadoSesion.CredencialesInvalidas, login.Estado);
+        var registro = Assert.Single(_transaccion.Historial);
+        Assert.Equal(administrador.Id, registro.UsuarioId);
+        Assert.Equal(usuario.Id, registro.EntidadId);
     }
 
     [Fact]
@@ -84,10 +90,11 @@ public class RestablecerContrasenaTests
     {
         var usuario = await RegistrarYActivarAsync(Correo);
         await _usuarios.ActualizarPreferenciaCorreoAsync(usuario.Id, false);
-        await CrearUsuarioAsync(Rol.Administrador);
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
         var antes = _colaCorreos.Correos.Count;
 
-        var resultado = await _controller.PutContrasena(usuario.Id, CancellationToken.None);
+        var resultado = await _controller.PutContrasena(usuario.Id,
+            $"Bearer {await AbrirSesionAsync(administrador)}", CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(resultado);
         Assert.False(usuario.RecibirCorreosNotificacion);
@@ -106,8 +113,10 @@ public class RestablecerContrasenaTests
         var usuario = await RegistrarYActivarAsync(Correo);
         var sesion = await _sesion.IniciarAsync(Correo, Contraseña);
         var tokenAntes = sesion.Sesion!.Token;
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
 
-        var resultado = await _controller.PutContrasena(usuario.Id, CancellationToken.None);
+        var resultado = await _controller.PutContrasena(usuario.Id,
+            $"Bearer {await AbrirSesionAsync(administrador)}", CancellationToken.None);
         Assert.IsType<OkObjectResult>(resultado);
 
         var codigo = Assert.Single(_codigos.Codigos).Codigo;
@@ -135,9 +144,10 @@ public class RestablecerContrasenaTests
     [Trait("Requerimiento", "RF-CA-13")]
     public async Task PutContrasena_WithUnknownUser_ReturnsNotFound()
     {
-        await CrearUsuarioAsync(Rol.Administrador);
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
 
-        var resultado = await _controller.PutContrasena(Guid.NewGuid(), CancellationToken.None);
+        var resultado = await _controller.PutContrasena(Guid.NewGuid(),
+            $"Bearer {await AbrirSesionAsync(administrador)}", CancellationToken.None);
 
         Assert.IsType<NotFoundObjectResult>(resultado);
         Assert.Empty(_codigos.Codigos);

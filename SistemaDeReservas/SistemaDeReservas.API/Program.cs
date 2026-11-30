@@ -1,3 +1,4 @@
+using SistemaDeReservas.Core.Audit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Features;
@@ -136,6 +137,7 @@ builder.Services.AddControllers(options =>
     options.Filters.Add(new TypeFilterAttribute(typeof(AutorizacionRolFilter)));
 });
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
+builder.Services.AddScoped<ITransaccionOperaciones, TransaccionOperaciones>();
 builder.Services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddScoped<ITokenActivacionRepository, TokenActivacionRepository>();
 builder.Services.AddScoped<IColaCorreosRepository, ColaCorreosRepository>();
@@ -186,6 +188,7 @@ builder.Services.AddScoped<SolicitudesPorEstadoService>();
 builder.Services.AddScoped<ReservasPorEspacioService>();
 builder.Services.AddScoped<SubirDocumentoService>(sp =>
     new SubirDocumentoService(
+        sp.GetRequiredService<ITransaccionOperaciones>(),
         sp.GetRequiredService<IDocumentoRepository>(),
         sp.GetRequiredService<IAlmacenDocumentos>(),
         limiteDocumentos,

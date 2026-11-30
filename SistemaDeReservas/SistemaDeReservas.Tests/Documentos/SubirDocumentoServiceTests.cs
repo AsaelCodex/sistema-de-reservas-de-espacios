@@ -25,6 +25,7 @@ public class SubirDocumentoServiceTests : IDisposable
     public SubirDocumentoServiceTests()
     {
         _servicio = new SubirDocumentoService(
+            new FakeTransaccionOperaciones(),
             _documentos, _almacen, limiteBytes: LimiteBytes);
     }
 
@@ -190,6 +191,7 @@ public class SubirDocumentoServiceTests : IDisposable
     {
         var logger = new ListLogger<SubirDocumentoService>();
         var servicio = new SubirDocumentoService(
+            new FakeTransaccionOperaciones(),
             _documentos, _almacen, LimiteBytes, logger);
         _documentos.SimularFalloAlGuardar = true;
         _almacen.SimularFalloAlEliminar = true;
@@ -229,6 +231,7 @@ public class SubirDocumentoServiceTests : IDisposable
     public async Task Subir_WithNonSeekableStream_StoresActualSize()
     {
         var servicio = new SubirDocumentoService(
+            new FakeTransaccionOperaciones(),
             _documentos,
             new AlmacenArchivosDocumentos(_directorio),
             LimiteBytes);
@@ -255,6 +258,7 @@ public class SubirDocumentoServiceTests : IDisposable
     public async Task Subir_WithNonSeekableStreamOverLimit_LeavesNoMetadataNorContent()
     {
         var servicio = new SubirDocumentoService(
+            new FakeTransaccionOperaciones(),
             _documentos,
             new AlmacenArchivosDocumentos(_directorio),
             LimiteBytes);
@@ -276,6 +280,7 @@ public class SubirDocumentoServiceTests : IDisposable
     public async Task Subir_WithNonSeekableEmptyStream_LeavesNoMetadataNorContent()
     {
         var servicio = new SubirDocumentoService(
+            new FakeTransaccionOperaciones(),
             _documentos,
             new AlmacenArchivosDocumentos(_directorio),
             LimiteBytes);

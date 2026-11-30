@@ -26,6 +26,7 @@ public class CambioContrasenaTests
     {
         _controller = new RecuperacionContrasenaController(
             new RecuperacionContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, _codigos, _colaCorreos, _hasher, _sesiones));
     }
 
@@ -53,7 +54,7 @@ public class CambioContrasenaTests
         var codigo = await GenerarCodigoAsync();
         await _controller.Cambiar(Solicitud(codigo, ContraseñaNueva), CancellationToken.None);
 
-        var sesion = new SesionService(_usuarios, _hasher, new FakeSesionRepository());
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, _hasher, new FakeSesionRepository());
 
         var conAnterior = await sesion.IniciarAsync(
             Correo, ContraseñaAnterior, CancellationToken.None);

@@ -1,3 +1,4 @@
+using SistemaDeReservas.Core.Audit;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using SistemaDeReservas.Core.Users;
@@ -14,15 +15,18 @@ public class SesionService
     private const int UmbralIntentos = 5;
     private const int MinutosBloqueo = 15;
 
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IUsuarioRepository _usuarios;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ISesionRepository _sesiones;
 
     public SesionService(
+        ITransaccionOperaciones transaccion,
         IUsuarioRepository usuarios,
         IPasswordHasher passwordHasher,
         ISesionRepository sesiones)
     {
+        _transaccion = transaccion;
         _usuarios = usuarios;
         _passwordHasher = passwordHasher;
         _sesiones = sesiones;
@@ -57,48 +61,56 @@ public class SesionService
             return ResultadoSesion.CredencialesInvalidas();
         }
 
-        if (usuario.BloqueadoHasta is not null && usuario.BloqueadoHasta > DateTime.UtcNow)
+        return await _transaccion.ParaUsuarioAsync(usuario.Id, async () =>
         {
-            return ResultadoSesion.CuentaBloqueada();
-        }
-
-        if (!_passwordHasher.Verificar(contraseñaValor, usuario.ContraseñaHash))
-        {
-            usuario.IntentosFallidos++;
-            if (usuario.IntentosFallidos >= UmbralIntentos)
+            if (usuario.RestablecimientoForzadoPendiente)
             {
-                usuario.BloqueadoHasta = DateTime.UtcNow.AddMinutes(MinutosBloqueo);
+                return ResultadoSesion.CredencialesInvalidas();
             }
 
-            await _usuarios.ActualizarAsync(usuario, cancellationToken);
-            return ResultadoSesion.CredencialesInvalidas();
-        }
+            if (usuario.BloqueadoHasta is not null && usuario.BloqueadoHasta > DateTime.UtcNow)
+            {
+                return ResultadoSesion.CuentaBloqueada();
+            }
 
-        if (!usuario.Activo)
-        {
-            return ResultadoSesion.CuentaNoActiva();
-        }
+            if (!_passwordHasher.Verificar(contraseñaValor, usuario.ContraseñaHash))
+            {
+                usuario.IntentosFallidos++;
+                if (usuario.IntentosFallidos >= UmbralIntentos)
+                {
+                    usuario.BloqueadoHasta = DateTime.UtcNow.AddMinutes(MinutosBloqueo);
+                }
 
-        if (usuario.IntentosFallidos != 0 || usuario.BloqueadoHasta is not null)
-        {
-            usuario.IntentosFallidos = 0;
-            usuario.BloqueadoHasta = null;
-            await _usuarios.ActualizarAsync(usuario, cancellationToken);
-        }
+                await _usuarios.ActualizarAsync(usuario, cancellationToken);
+                return ResultadoSesion.CredencialesInvalidas();
+            }
 
-        var emitidaEn = DateTime.UtcNow;
-        var sesion = new Sesion
-        {
-            Id = Guid.NewGuid(),
-            UsuarioId = usuario.Id,
-            Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(TamanioToken)),
-            EmitidaEn = emitidaEn,
-            VencimientoEn = emitidaEn.AddHours(VigenciaSesionHoras)
-        };
+            if (!usuario.Activo)
+            {
+                return ResultadoSesion.CuentaNoActiva();
+            }
 
-        await _sesiones.GuardarAsync(sesion, cancellationToken);
+            if (usuario.IntentosFallidos != 0 || usuario.BloqueadoHasta is not null)
+            {
+                usuario.IntentosFallidos = 0;
+                usuario.BloqueadoHasta = null;
+                await _usuarios.ActualizarAsync(usuario, cancellationToken);
+            }
 
-        return ResultadoSesion.Abierta(sesion);
+            var emitidaEn = DateTime.UtcNow;
+            var sesion = new Sesion
+            {
+                Id = Guid.NewGuid(),
+                UsuarioId = usuario.Id,
+                Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(TamanioToken)),
+                EmitidaEn = emitidaEn,
+                VencimientoEn = emitidaEn.AddHours(VigenciaSesionHoras)
+            };
+
+            await _sesiones.GuardarAsync(sesion, cancellationToken);
+
+            return ResultadoSesion.Abierta(sesion);
+        }, cancellationToken);
     }
 
     public async Task<ResultadoConsultaUsuario> ConsultarUsuarioAsync(

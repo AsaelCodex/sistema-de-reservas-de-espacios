@@ -24,9 +24,10 @@ public class InvalidacionSesionesTests
 
     public InvalidacionSesionesTests()
     {
-        _sesion = new SesionService(_usuarios, _hasher, _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, _hasher, _sesiones);
         _controller = new RecuperacionContrasenaController(
             new RecuperacionContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, _codigos, _colaCorreos, _hasher, _sesiones));
     }
 

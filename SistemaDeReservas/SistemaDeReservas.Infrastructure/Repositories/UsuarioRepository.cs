@@ -1,4 +1,4 @@
-﻿using Microsoft.Data.SqlClient;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using SistemaDeReservas.Core.Users;
 using SistemaDeReservas.Infrastructure.Data;
@@ -52,7 +52,10 @@ public class UsuarioRepository : IUsuarioRepository
 
     public async Task ActualizarAsync(Usuario usuario, CancellationToken cancellationToken = default)
     {
-        _context.Usuarios.Update(usuario);
+        if (_context.Entry(usuario).State == EntityState.Detached)
+        {
+            _context.Usuarios.Update(usuario);
+        }
         await _context.SaveChangesAsync(cancellationToken);
     }
 

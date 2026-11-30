@@ -24,6 +24,7 @@ public class CodigoRecuperacionTests
     {
         _controller = new RecuperacionContrasenaController(
             new RecuperacionContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, _codigos, _colaCorreos, new Pbkdf2PasswordHasher(), _sesiones));
     }
 

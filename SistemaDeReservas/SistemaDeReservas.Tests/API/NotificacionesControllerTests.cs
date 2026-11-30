@@ -29,6 +29,7 @@ public class NotificacionesControllerTests
     public NotificacionesControllerTests()
     {
         _sesionService = new SesionService(
+            new FakeTransaccionOperaciones(),
             _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _notificacionesController = new NotificacionesController(
             _sesionService,

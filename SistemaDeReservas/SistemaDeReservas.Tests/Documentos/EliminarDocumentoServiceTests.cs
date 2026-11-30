@@ -18,7 +18,7 @@ public class EliminarDocumentoServiceTests
 
     public EliminarDocumentoServiceTests()
     {
-        _servicio = new EliminarDocumentoService(_documentos);
+        _servicio = new EliminarDocumentoService(new FakeTransaccionOperaciones(), _documentos);
     }
 
     [Fact]

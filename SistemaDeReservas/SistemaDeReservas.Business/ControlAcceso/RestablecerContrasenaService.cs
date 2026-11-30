@@ -1,3 +1,5 @@
+using SistemaDeReservas.Business.Auditoria;
+using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Users;
 
@@ -5,58 +7,51 @@ namespace SistemaDeReservas.Business.ControlAcceso;
 
 public class RestablecerContrasenaService
 {
+    private readonly ITransaccionOperaciones _transaccion;
     private readonly IUsuarioRepository _usuarios;
     private readonly ICodigoRecuperacionRepository _codigos;
     private readonly IColaCorreosRepository _colaCorreos;
+    private readonly ISesionRepository _sesiones;
 
     public RestablecerContrasenaService(
+        ITransaccionOperaciones transaccion,
         IUsuarioRepository usuarios,
         ICodigoRecuperacionRepository codigos,
-        IColaCorreosRepository colaCorreos)
+        IColaCorreosRepository colaCorreos,
+        ISesionRepository sesiones)
     {
+        _transaccion = transaccion;
         _usuarios = usuarios;
         _codigos = codigos;
         _colaCorreos = colaCorreos;
+        _sesiones = sesiones;
     }
 
     public async Task<ResultadoRestablecimiento> RestablecerAsync(
+        Guid actorId,
         Guid usuarioId,
         CancellationToken cancellationToken = default)
     {
-        var usuario = await _usuarios.ObtenerPorIdAsync(usuarioId, cancellationToken);
-        if (usuario is null)
+        return await _transaccion.ParaUsuarioAsync(usuarioId, async () =>
         {
-            return ResultadoRestablecimiento.UsuarioNoEncontrado();
-        }
+            var usuario = await _usuarios.ObtenerPorIdAsync(usuarioId, cancellationToken);
+            if (usuario is null)
+            {
+                return ResultadoRestablecimiento.UsuarioNoEncontrado();
+            }
 
-        await _codigos.EliminarPorUsuarioAsync(usuarioId, cancellationToken);
+            var anterior = usuario.RestablecimientoForzadoPendiente ? "Bloqueada" : "Vigente";
+            usuario.RestablecimientoForzadoPendiente = true;
+            await _usuarios.ActualizarAsync(usuario, cancellationToken);
+            await _sesiones.EliminarPorUsuarioAsync(usuarioId, cancellationToken);
+            var fechaUtc = await RecuperacionContrasena.EmitirAsync(
+                usuario, _codigos, _colaCorreos, cancellationToken);
+            await _transaccion.RegistrarAsync(EventoAuditoria.Crear<Usuario>(
+                actorId, usuarioId, "ForzarRestablecimiento", fechaUtc,
+                new { Origen = "Administrador", Credencial = anterior },
+                new { Origen = "Administrador", Credencial = "Bloqueada" }), cancellationToken);
 
-        var (codigo, emitidoEn, vencimientoEn) = RecuperacionContrasena.CrearCodigo();
-
-        await _codigos.GuardarAsync(new CodigoRecuperacion
-        {
-            Id = Guid.NewGuid(),
-            UsuarioId = usuario.Id,
-            Codigo = codigo,
-            EmitidoEn = emitidoEn,
-            VencimientoEn = vencimientoEn,
-            UsadoEn = null
+            return ResultadoRestablecimiento.CodigoEnviado(usuario);
         }, cancellationToken);
-
-        await _colaCorreos.EncolarAsync(new CorreoEnCola
-        {
-            Id = Guid.NewGuid(),
-            Destinatario = usuario.Correo,
-            Asunto = RecuperacionContrasena.AsuntoCorreo,
-            Cuerpo = RecuperacionContrasena.ConstruirCuerpoCorreo(
-                usuario.Nombre, codigo, vencimientoEn),
-            Estado = EstadoCorreo.Pendiente,
-            Intentos = 0,
-            FechaCreacion = emitidoEn,
-            FechaEnvio = null,
-            UltimoError = null
-        }, cancellationToken);
-
-        return ResultadoRestablecimiento.CodigoEnviado(usuario);
     }
 }

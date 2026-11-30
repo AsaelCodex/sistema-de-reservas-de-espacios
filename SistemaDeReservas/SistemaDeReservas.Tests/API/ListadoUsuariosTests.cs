@@ -23,15 +23,16 @@ public class ListadoUsuariosTests
 
     public ListadoUsuariosTests()
     {
-        var sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new AdministracionUsuariosController(
-            new CambioRolService(_usuarios),
+            new CambioRolService(new FakeTransaccionOperaciones(), _usuarios),
             sesion,
-            new CambioEstadoService(_usuarios, _sesiones),
+            new CambioEstadoService(new FakeTransaccionOperaciones(), _usuarios, _sesiones),
             new ListadoUsuariosService(_usuarios),
             new RestablecerContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, new FakeCodigoRecuperacionRepository(),
-                new FakeColaCorreosRepository()));
+                new FakeColaCorreosRepository(), _sesiones));
         _filtro = new AutorizacionRolFilter(sesion);
     }
 

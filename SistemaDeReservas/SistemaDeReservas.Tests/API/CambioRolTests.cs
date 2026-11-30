@@ -19,20 +19,22 @@ public class CambioRolTests
 {
     private readonly FakeUsuarioRepository _usuarios = new();
     private readonly FakeSesionRepository _sesiones = new();
+    private readonly FakeTransaccionOperaciones _transaccion = new();
     private readonly AdministracionUsuariosController _controller;
     private readonly AutorizacionRolFilter _filtro;
 
     public CambioRolTests()
     {
-        var sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        var sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new AdministracionUsuariosController(
-            new CambioRolService(_usuarios),
+            new CambioRolService(_transaccion, _usuarios),
             sesion,
-            new CambioEstadoService(_usuarios, _sesiones),
+            new CambioEstadoService(new FakeTransaccionOperaciones(), _usuarios, _sesiones),
             new ListadoUsuariosService(_usuarios),
             new RestablecerContrasenaService(
+                new FakeTransaccionOperaciones(),
                 _usuarios, new FakeCodigoRecuperacionRepository(),
-                new FakeColaCorreosRepository()));
+                new FakeColaCorreosRepository(), _sesiones));
         _filtro = new AutorizacionRolFilter(sesion);
     }
 
@@ -41,11 +43,12 @@ public class CambioRolTests
     public async Task Put_WithValidRol_UpdatesUserRol()
     {
         var objetivo = await CrearUsuarioAsync(Rol.Estandar);
+        var autorizacion = $"Bearer {await AbrirSesionAsync(await CrearUsuarioAsync(Rol.Administrador))}";
 
         var resultado = await _controller.PutRol(
             objetivo.Id,
             new CambiarRolRequest { Rol = "Administrador" },
-            CancellationToken.None);
+            autorizacion, CancellationToken.None);
 
         var respuesta = Assert.IsAssignableFrom<ObjectResult>(resultado);
         Assert.Equal(StatusCodes.Status200OK, respuesta.StatusCode);
@@ -63,9 +66,10 @@ public class CambioRolTests
     public async Task Put_WithInvalidRol_ReturnsBadRequest(string rol)
     {
         var objetivo = await CrearUsuarioAsync(Rol.Estandar);
+        var autorizacion = $"Bearer {await AbrirSesionAsync(await CrearUsuarioAsync(Rol.Administrador))}";
 
         var resultado = await _controller.PutRol(
-            objetivo.Id, new CambiarRolRequest { Rol = rol }, CancellationToken.None);
+            objetivo.Id, new CambiarRolRequest { Rol = rol }, autorizacion, CancellationToken.None);
 
         var respuesta = Assert.IsAssignableFrom<ObjectResult>(resultado);
         Assert.Equal(StatusCodes.Status400BadRequest, respuesta.StatusCode);
@@ -77,10 +81,11 @@ public class CambioRolTests
     [Trait("Requerimiento", "RF-CA-08")]
     public async Task Put_WithUnknownUser_ReturnsNotFound()
     {
+        var autorizacion = $"Bearer {await AbrirSesionAsync(await CrearUsuarioAsync(Rol.Administrador))}";
         var resultado = await _controller.PutRol(
             Guid.NewGuid(),
             new CambiarRolRequest { Rol = "Administrador" },
-            CancellationToken.None);
+            autorizacion, CancellationToken.None);
 
         var respuesta = Assert.IsAssignableFrom<ObjectResult>(resultado);
         Assert.Equal(StatusCodes.Status404NotFound, respuesta.StatusCode);
@@ -124,12 +129,15 @@ public class CambioRolTests
         var resultado = await _controller.PutRol(
             objetivo.Id,
             new CambiarRolRequest { Rol = "Administrador" },
-            CancellationToken.None);
+            $"Bearer {token}", CancellationToken.None);
 
         var respuesta = Assert.IsAssignableFrom<ObjectResult>(resultado);
         Assert.Equal(StatusCodes.Status200OK, respuesta.StatusCode);
         var usuario = await _usuarios.ObtenerPorIdAsync(objetivo.Id);
         Assert.Equal(Rol.Administrador, usuario!.Rol);
+        var registro = Assert.Single(_transaccion.Historial);
+        Assert.Equal(administrador.Id, registro.UsuarioId);
+        Assert.Equal(objetivo.Id, registro.EntidadId);
     }
 
     [Fact]

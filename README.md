@@ -65,10 +65,10 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
   El detalle y la evidencia están en `docs/matriz-requisitos.md`. La
   comprobación final desde un clon limpio (P4-04) está en
   `docs/practica-4-cierre.md`.
-- **Pruebas:** 839 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
+- **Pruebas:** 857 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
   documentos, evaluación climática, notificaciones, reportes, controladores
   invocados en memoria, pruebas HTTP con `WebApplicationFactory` y el flujo real
-  permisos–reservas con repositorios de prueba— y 55 casos de persistencia
+  permisos–reservas con repositorios de prueba— y 73 casos de persistencia
   sobre SQL Server LocalDB (`SistemaDeReservas.Tests/Persistencia`), con una
   base propia por prueba que se elimina al terminar.
 - **Endpoints:**
@@ -114,8 +114,10 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 | `GET /api/reportes/solicitudes-por-estado?desde=&hasta=` | Reporte del Core: solicitudes de permiso agrupadas por estado actual en el rango UTC `CreadaEn` | Autenticado |
 | `GET /api/reportes/reservas-por-espacio?desde=&hasta=` | Reporte del negocio: reservas `Confirmada` y `Finalizada` agrupadas por espacio (cantidad, horas totales y promedio) en el rango de `Fecha` | Autenticado |
 
-- **Pendiente (piezas posteriores):** RF-DOC-06 (auditoría), Auditoría
-  (RF-AUD) y el resto del módulo de negocio (RF-NEG-01 y RF-NEG-10).
+- **Auditoría:** RF-AUD-01 a RF-AUD-05, incluido RF-DOC-06. Los eventos y
+  ejemplos están en [Auditoría](#auditoría-asignación-4).
+- **Pendiente (piezas posteriores):** cierre de Auditoría (RF-AUD-06 y
+  RF-AUD-07) y el resto del módulo de negocio (RF-NEG-01 y RF-NEG-10).
 
 ## Requisitos
 
@@ -1362,6 +1364,107 @@ utilizados en `DatosPruebaReportes` (`SistemaDeReservas.Tests/Reportes`):
 | `2026-04-01` a `2026-04-30` | `bruno` (Estándar) | `grupos: []`, `totalReservas: 0`, `totalHoras: 0` |
 | `2026-05-01` a `2026-05-31` | Cualquiera | `grupos: []`, `totalReservas: 0`, `totalHoras: 0` |
 
+## Auditoría (Asignación 4)
+
+El historial guarda el actor, la acción, la entidad afectada, el instante UTC
+y los valores anterior y nuevo. Las resoluciones de permisos guardan
+`Pendiente → Aplicada` al aprobar y `Pendiente → Rechazada` al rechazar.
+
+| Operación | Acción | Valores auditados |
+|---|---|---|
+| Subir un documento | `SubirDocumento` | Ausencia previa y metadatos del documento disponible |
+| Eliminar un documento | `EliminarDocumento` | Disponible → eliminado, con propietario y hora de eliminación |
+| Cambiar un rol | `CambiarRol` | Rol anterior y nuevo |
+| Desactivar | `DesactivarUsuario` | `Activo: true → false` |
+| Reactivar | `ReactivarUsuario` | `Activo: false → true` |
+| Confirmar una recuperación propia | `RecuperarContrasena` | Origen usuario, credencial vigente → reemplazada |
+| Forzar un restablecimiento | `ForzarRestablecimiento` | Origen administrador, credencial bloqueada al confirmar |
+
+Si el usuario confirma un código después de un forzado, se registra
+`CompletarRestablecimientoForzado` con el usuario como actor y origen
+administrativo. Pedir un código y cambiar la contraseña con la contraseña
+actual son operaciones distintas de ese canje. Los valores auditados usan
+metadatos de documentos y estados de credencial. El contenido, las rutas
+físicas y los secretos quedan fuera de esas instantáneas.
+
+### Reproducir los eventos
+
+Usa una base de desarrollo, dos cuentas distintas (Estándar y Administrador)
+y las variables `$base`, `$std` y `$adm` de los ejemplos de sesión.
+
+```powershell
+$objetivo = curl.exe -s "$base/api/usuarios/yo" -H "Authorization: $std" | ConvertFrom-Json
+$id = $objetivo.id
+$archivo = New-TemporaryFile
+Set-Content -LiteralPath $archivo.FullName -Value 'Acta de prueba'
+try {
+  $documento = curl.exe -s -X POST "$base/api/documentos" -H "Authorization: $std" `
+    -F "archivo=@$($archivo.FullName);filename=acta.txt;type=text/plain" | ConvertFrom-Json
+  curl.exe -s -o NUL -w "%{http_code}" -X DELETE "$base/api/documentos/$($documento.id)" `
+    -H "Authorization: $adm"
+} finally {
+  Remove-Item -LiteralPath $archivo.FullName
+}
+
+Enviar-Json "$base/api/usuarios/$id/rol" '{"rol":"Administrador"}' -Metodo PUT -Token $adm
+Enviar-Json "$base/api/usuarios/$id/estado" '{"activo":false}' -Metodo PUT -Token $adm
+Enviar-Json "$base/api/usuarios/$id/estado" '{"activo":true}' -Metodo PUT -Token $adm
+```
+
+Para la recuperación propia, solicita un código, léelo en el buzón de prueba
+y confírmalo con una contraseña nueva. Introduce los valores cuando se
+soliciten y conserva solo los códigos de estado como evidencia.
+
+```powershell
+function Confirmar-Recuperacion {
+  $cuerpo = @{
+    correo = $objetivo.correo
+    codigo = [Net.NetworkCredential]::new('', (Read-Host 'Código' -AsSecureString)).Password
+    contrasenaNueva = [Net.NetworkCredential]::new('', (Read-Host 'Clave nueva' -AsSecureString)).Password
+  } | ConvertTo-Json -Compress
+  (Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$base/api/recuperacion-contrasena/cambio" `
+    -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($cuerpo))).StatusCode
+}
+
+Enviar-Json "$base/api/recuperacion-contrasena" (@{ correo = $objetivo.correo } | ConvertTo-Json -Compress)
+Confirmar-Recuperacion
+
+curl.exe -s -o NUL -w "%{http_code}" -X PUT "$base/api/usuarios/$id/contrasena" `
+  -H "Authorization: $adm"
+```
+
+Tras el forzado, intenta iniciar sesión con la contraseña que quedó vigente
+al completar la recuperación propia. El ingreso devuelve HTTP 401 aunque
+el correo del forzado siga en cola.
+
+```powershell
+$intento = @{
+  correo = $objetivo.correo
+  'contraseña' = [Net.NetworkCredential]::new('', (Read-Host 'Clave previa al forzado' -AsSecureString)).Password
+} | ConvertTo-Json -Compress
+try {
+  (Invoke-WebRequest -UseBasicParsing -Method POST -Uri "$base/api/sesiones" `
+    -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($intento))).StatusCode
+} catch {
+  if (-not $_.Exception.Response) { throw }
+  [int]$_.Exception.Response.StatusCode
+} finally {
+  Remove-Variable intento
+}
+```
+
+Para completar el forzado con el código recibido, ejecuta
+`Confirmar-Recuperacion` de nuevo. El usuario puede pedir otro código por la
+ruta de recuperación si expiró el anterior.
+
+La prueba reproducible del historial y de la reversión usa SQL Server LocalDB.
+
+```powershell
+$env:REQUIERE_PERSISTENCIA = '1'
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~AuditoriaEventosPersistenciaTests"
+Remove-Item Env:REQUIERE_PERSISTENCIA
+```
+
 ## Pruebas
 
 Desde la raíz del repositorio, un único comando ejecuta toda la suite:
@@ -1383,6 +1486,9 @@ La Asignación 3 registra la suite estricta, las regresiones ejecutadas contra
 los padres de los commits y los recorridos sobre la aplicación en
 [la auditoría de A3-05](docs/auditoria-asignacion-3.md#a3-05--verificación-de-cierre).
 
+La cobertura y la evidencia de auditoría están en la
+[bitácora de la Asignación 4](docs/bitacora-asignacion-4.md).
+
 ### Qué necesita cada grupo de pruebas
 
 - **Entorno mínimo** (cualquier equipo con el .NET SDK 10): los
@@ -1393,18 +1499,18 @@ los padres de los commits y los recorridos sobre la aplicación en
   permisos–reservas con repositorios de prueba. Esta parte no necesita base
   de datos ni servidor externo (la evaluación climática usa un transporte
   falso y la prueba SMTP usa un listener local efímero en loopback).
-- **Entorno con persistencia**: los **55 casos de persistencia LocalDB**
+- **Entorno con persistencia**: los **73 casos de persistencia LocalDB**
   (`SistemaDeReservas.Tests/Persistencia`, RD-09) requieren **SQL Server
   LocalDB** instalado y accesible en `(localdb)\MSSQLLocalDB`. Cada una
   crea su propia base `Reservas_Tests_*`, aplica las migraciones sobre una
   base vacía y la elimina al terminar (también cuando la prueba falla);
   tras la corrida no queda ninguna base temporal.
 
-El total de **839 casos** cuenta cada combinación de datos de una teoría
+El total de **857 casos** cuenta cada combinación de datos de una teoría
 como un caso independiente.
 
 ```powershell
-# solo los 55 casos de persistencia LocalDB
+# solo los 73 casos de persistencia LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~Persistencia"
 
 # solo los 784 casos sin LocalDB
@@ -1413,15 +1519,15 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName
 
 ### Cómo interpretar el resumen de `dotnet test`
 
-- **Totales** (`Pruebas totales`): casos descubiertos (839).
+- **Totales** (`Pruebas totales`): casos descubiertos (857).
 - **Fallidas** (`Con error` / `Incorrecto`): casos que no cumplieron su
   aserción; en una suite sana deben ser 0.
-- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 55
+- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 73
   de persistencia cuando LocalDB no está disponible.
 
-Con LocalDB disponible la corrida final registró **839 aprobadas /
+Con LocalDB disponible la corrida final registró **857 aprobadas /
 0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **784
-ejecutadas / 0 fallidas / 55 omitidas**.
+ejecutadas / 0 fallidas / 73 omitidas**.
 
 ### Modo estricto: `REQUIERE_PERSISTENCIA=1`
 
@@ -1439,9 +1545,9 @@ Resultados de referencia para la suite vigente:
 
 | Escenario | Resultado |
 |---|---|
-| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 839 aprobadas, 0 fallidas, 0 omitidas. |
-| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **55 omitidas** con el motivo. |
-| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 839 ejecutadas, **55 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
+| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 857 aprobadas, 0 fallidas, 0 omitidas. |
+| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **73 omitidas** con el motivo. |
+| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 857 ejecutadas, **73 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
 
 - **Un fallo por ausencia de LocalDB es un problema de infraestructura,
   no es la detección de un defecto**: no prueba ningún comportamiento del

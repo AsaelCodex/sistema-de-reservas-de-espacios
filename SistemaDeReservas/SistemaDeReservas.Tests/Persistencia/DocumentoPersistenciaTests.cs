@@ -114,6 +114,7 @@ public class DocumentoPersistenciaTests : BasePruebaPersistencia
             await using (var contexto = NuevoContexto())
             {
                 var servicio = new SubirDocumentoService(
+                    new TransaccionOperaciones(contexto),
                     new DocumentoRepository(contexto),
                     new AlmacenArchivosDocumentos(directorio),
                     1024);
@@ -130,6 +131,7 @@ public class DocumentoPersistenciaTests : BasePruebaPersistencia
             await using (var contexto = NuevoContexto())
             {
                 var servicio = new EliminarDocumentoService(
+                    new TransaccionOperaciones(contexto),
                     new DocumentoRepository(contexto));
                 var resultado = await servicio.EliminarAsync(
                     new ActorDocumento(usuario.Id, Rol.Estandar),

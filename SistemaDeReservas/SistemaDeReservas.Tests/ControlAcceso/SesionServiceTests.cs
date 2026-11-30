@@ -28,7 +28,7 @@ public class SesionServiceTests
             "https://reservas.itla.edu.do");
         _activacion = new ActivacionService(
             _usuarios, _tokens, _colaCorreos, "https://reservas.itla.edu.do");
-        _sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
     }
 
     private async Task RegistrarAsync()

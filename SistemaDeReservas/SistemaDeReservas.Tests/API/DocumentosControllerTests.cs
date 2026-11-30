@@ -38,12 +38,12 @@ public class DocumentosControllerTests
 
     public DocumentosControllerTests()
     {
-        _sesion = new SesionService(_usuarios, new Pbkdf2PasswordHasher(), _sesiones);
+        _sesion = new SesionService(new FakeTransaccionOperaciones(), _usuarios, new Pbkdf2PasswordHasher(), _sesiones);
         _controller = new DocumentosController(
-            new SubirDocumentoService(_documentos, _almacen, LimiteBytes),
+            new SubirDocumentoService(new FakeTransaccionOperaciones(), _documentos, _almacen, LimiteBytes),
             new ListadoDocumentosService(_documentos),
             new DescargarDocumentoService(_documentos, _almacen),
-            new EliminarDocumentoService(_documentos),
+            new EliminarDocumentoService(new FakeTransaccionOperaciones(), _documentos),
             _sesion);
         _filtro = new AutorizacionRolFilter(_sesion);
     }
