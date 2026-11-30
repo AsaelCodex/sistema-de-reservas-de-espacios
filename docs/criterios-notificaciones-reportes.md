@@ -615,12 +615,21 @@ consultar la cola y saber qué pasó con cualquier correo.
 - Responde `200` con los correos ordenados del más reciente al más antiguo.
 - Cada elemento incluye `id`, `destinatario`, `asunto`, `estado`, `intentos`,
   `fechaCreacion`, `fechaEnvio` y `ultimoError`.
-- Los tres estados aparecen y los valores corresponden a lo persistido.
+- Los tres estados aparecen y sus metadatos corresponden a lo persistido.
 - Un correo `Fallido` muestra su último error; uno `Enviado` muestra su fecha
   de envío; uno `Pendiente` conserva sus intentos y su último error si ya
   falló.
+- RD-08 (A3-H01): los fallos nuevos guardan un mensaje controlado. El
+  listado y el detalle muestran un diagnóstico seguro para cualquier error
+  almacenado, incluidos los registros históricos. Si no hay error,
+  `ultimoError` es nulo. La consulta conserva los registros históricos y
+  sus metadatos sin reescribirlos.
 - La respuesta no incluye credenciales SMTP, contraseñas ni cuerpos con
   secretos.
+- A3-O01 (AGENTS.md §8): comprobar también el arranque con SMTP deshabilitado
+  y un directorio absoluto ficticio. El aviso operativo debe indicar que se
+  usa el respaldo por archivo sin incluir el valor del directorio. Esta
+  comprobación sigue pendiente de cumplimiento hasta corregir A3-O01.
 - Se mantiene el límite actual de 200 correos en `GET /api/correos`.
 - Un correo antiguo que haya quedado fuera de los 200 más recientes puede
   consultarse de forma protegida mediante `GET /api/correos/{id}` (solo
@@ -633,6 +642,10 @@ consultar la cola y saber qué pasó con cualquier correo.
   Estándar y sesiones inválidas (`GET /api/correos` y `GET /api/correos/{id}`).
 - Prueba de persistencia que lea la cola con un contexto nuevo, verifique el
   límite de 200 y consulte un correo antiguo por su identificador.
+- Provocar un fallo de transporte ficticio con detalles internos y comprobar
+  el diagnóstico guardado. Sembrar un error crudo histórico y comprobar
+  ambas consultas. Verificar que los intentos se mantienen y que el error
+  se limpia después de un envío exitoso.
 - Negativos: Estándar → `403`; sin sesión, token inválido o vencido → `401`;
   identificador inexistente → `404`.
 
@@ -940,6 +953,7 @@ dos rangos distintos producen resultados distintos sobre los mismos datos.
 | N-12 | Duplicado de solicitud | Solicitud pendiente de `ana` | `ana` crea otra igual | `409`; no se crea una segunda notificación ni un segundo correo | Servicio y API de permisos |
 | N-13 | Cola consultada por Estándar | Cola con correos | `ana` ejecuta `GET /api/correos` | `403`; no se exponen destinatarios, asuntos ni errores | `CorreosControllerTests` |
 | N-14 | Preferencia manipulada por otro | `ana` y `bruno` con preferencias distintas | `ana` intenta cambiar la de `bruno` mediante el cuerpo o la ruta | Solo cambia la preferencia de `ana`; la de `bruno` permanece igual; no hay endpoint para administrar la de otro | Controlador de preferencia |
+| N-15 | Duplicado concurrente de solicitud (A3-H03) | Dos contextos SQL leen que no existe solicitud pendiente para el mismo usuario y permiso, con un Administrador activo y correo habilitado | Ambas operaciones continúan tras completar las lecturas | Una `Creada` y una `SolicitudPendienteExistente` (la API traduce esta última a `409`). Solo quedan una solicitud, una notificación y un correo. El contexto perdedor queda sin escrituras pendientes de esta operación. Otros errores SQL se propagan. | LocalDB con barrera después de ambas lecturas y prueba del resultado `409` en el controlador |
 
 ---
 
@@ -972,7 +986,7 @@ reproducibles.
 | D-REP-03 | Semántica de fechas. | `desde` y `hasta` obligatorios, `yyyy-MM-dd`, inclusivos. Instantes (`CreadaEn`, Core): `>= desde 00:00:00Z` y `< (hasta + 1 día) 00:00:00Z`. Fechas de calendario (`Reserva.Fecha`, negocio): `>= desde` y `<= hasta`, sin conversión de zona. `hasta < desde` o formato inválido → `400`; no se impone un máximo de días porque el requisito oficial no lo exige. Rango vacío → `200` con grupos y totales vacíos. |
 | D-REP-04 | Autorización de reportes. | Administrador ve todos los registros; Estándar solo los propios. El filtro se aplica antes de agrupar. Los parámetros del cliente no pueden ampliar el alcance. |
 | D-REP-05 | Grupos vacíos. | Se omiten los estados y espacios sin registros. Un rango sin datos devuelve `grupos: []`, no grupos con cero. |
-| D-REP-06 | Redondeo. | Los totales se calculan sin redondear y se proyectan con hasta dos decimales. En los ejemplos, `3.5`, `1.75`, `7.0` y `2.0` son valores exactos. |
+| D-REP-06 | Precisión y redondeo. | Agregar en SQL las duraciones con toda la precisión de las horas persistidas, incluidos los ticks de 100 ns de `time(7)`. Proyectar totales y promedios con hasta dos decimales, después de agregar. Verificar en LocalDB intervalos fraccionarios que cruzan una frontera de milisegundo, una reserva de casi 24 horas y un total entre espacios justo en el punto medio del redondeo. |
 | D-REP-07 | Orden de grupos. | Core: orden del enum (`Pendiente`, `Aprobada`, `Rechazada`, `Aplicada`). Negocio: orden alfabético por nombre de espacio normalizado. |
 | D-REP-08 | Rutas y nombres JSON. | Las rutas y campos de la sección 3 son la propuesta inicial. Cambiarlos después de este commit exige actualizar este documento antes de implementar. |
 | D-REP-09 | Límite de resultados. | Los reportes son agregados y no se paginan; el número de grupos está acotado por los estados y los espacios, no por la cantidad de registros. |

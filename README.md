@@ -65,11 +65,10 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
   El detalle y la evidencia están en `docs/matriz-requisitos.md`. La
   comprobación final desde un clon limpio (P4-04) está en
   `docs/practica-4-cierre.md`.
-- **Pruebas:** 830 casos en verde (539 métodos de prueba, las teorías se
-  expanden): 781 casos sin LocalDB —negocio con fakes, seguridad, correo,
+- **Pruebas:** 839 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
   documentos, evaluación climática, notificaciones, reportes, controladores
   invocados en memoria, pruebas HTTP con `WebApplicationFactory` y el flujo real
-  permisos–reservas con repositorios de prueba— y 49 casos de persistencia
+  permisos–reservas con repositorios de prueba— y 55 casos de persistencia
   sobre SQL Server LocalDB (`SistemaDeReservas.Tests/Persistencia`), con una
   base propia por prueba que se elimina al terminar.
 - **Endpoints:**
@@ -123,7 +122,7 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 - [.NET SDK 10](https://dotnet.microsoft.com/download) (`dotnet --version` debe mostrar 10.x)
 - Git
 - SQL Server (LocalDB, Express o superior) para ejecutar la API y para
-  las 49 pruebas de persistencia (si no está disponible, esas pruebas se
+  las 55 pruebas de persistencia (si no está disponible, esas pruebas se
   omiten con el motivo; ver «Pruebas»)
 - Entity Framework CLI, solo para aplicar migraciones:
   `dotnet tool install --global dotnet-ef`
@@ -1199,7 +1198,7 @@ filtradas y agrupadas (`IX_SolicitudesPermiso_CreadaEn_Estado`,
 | Reporte | Ruta | Pregunta que responde | Estados incluidos |
 |---|---|---|---|
 | **Reporte del Core** (`RF-REP-01`) | `GET /api/reportes/solicitudes-por-estado?desde=yyyy-MM-dd&hasta=yyyy-MM-dd` | ¿Cuántas solicitudes de permiso creadas durante el período se encuentran hoy en cada estado? | Estado **actual** persistido (`Pendiente`, `Aprobada`, `Rechazada`, `Aplicada`). **No reconstruye estados históricos** por los que haya transitado una solicitud. |
-| **Reporte del negocio** (`RF-REP-02`, `RF-NEG-08`) | `GET /api/reportes/reservas-por-espacio?desde=yyyy-MM-dd&hasta=yyyy-MM-dd` | ¿Qué espacios concentran más horas de uso efectivo y cuántas reservas confirmadas o finalizadas reciben durante el período? | Exclusivamente `Confirmada` y `Finalizada`. Excluye `Solicitada`, `Rechazada` y `Cancelada`. |
+| **Reporte del negocio** (`RF-REP-02`, `RF-NEG-08`) | `GET /api/reportes/reservas-por-espacio?desde=yyyy-MM-dd&hasta=yyyy-MM-dd` | ¿Qué espacios concentran más horas reservadas y cuántas reservas confirmadas o finalizadas reciben durante el período? | Exclusivamente `Confirmada` y `Finalizada`. Excluye `Solicitada`, `Rechazada` y `Cancelada`. |
 
 - **Grupos vacíos (`D-REP-05`):** se omiten los estados o espacios sin
   registros en el período. Si el rango es válido pero no hay datos, responde
@@ -1380,46 +1379,49 @@ Cada prueba declara el requisito que verifica con
 `[Trait("Requerimiento", "RF-NEG-XX")]` o
 `[Trait("Requerimiento", "RD-XX")]`.
 
+La Asignación 3 registra la suite estricta, las regresiones ejecutadas contra
+los padres de los commits y los recorridos sobre la aplicación en
+[la auditoría de A3-05](docs/auditoria-asignacion-3.md#a3-05--verificación-de-cierre).
+
 ### Qué necesita cada grupo de pruebas
 
 - **Entorno mínimo** (cualquier equipo con el .NET SDK 10): los
-  **781 casos sin LocalDB** — pruebas de negocio con fakes, de seguridad,
+  **784 casos sin LocalDB** — pruebas de negocio con fakes, de seguridad,
   de correo, de documentos, de evaluación climática, de notificaciones, de
   reportes, las pruebas de API que invocan los controladores en memoria, las
   pruebas HTTP reales con `WebApplicationFactory`/`TestServer` y el flujo real
   permisos–reservas con repositorios de prueba. Esta parte no necesita base
   de datos ni servidor externo (la evaluación climática usa un transporte
   falso y la prueba SMTP usa un listener local efímero en loopback).
-- **Entorno con persistencia**: los **49 casos de persistencia LocalDB**
+- **Entorno con persistencia**: los **55 casos de persistencia LocalDB**
   (`SistemaDeReservas.Tests/Persistencia`, RD-09) requieren **SQL Server
   LocalDB** instalado y accesible en `(localdb)\MSSQLLocalDB`. Cada una
   crea su propia base `Reservas_Tests_*`, aplica las migraciones sobre una
   base vacía y la elimina al terminar (también cuando la prueba falla);
   tras la corrida no queda ninguna base temporal.
 
-Los 830 casos salen de **539 métodos de prueba**: 409 `[Fact]`, 81
-`[Theory]` y 49 `[LocalDbFact]`; las teorías se expanden en 372 casos con
-`[InlineData]`, de modo que métodos y casos son conteos distintos.
+El total de **839 casos** cuenta cada combinación de datos de una teoría
+como un caso independiente.
 
 ```powershell
-# solo los 49 casos de persistencia LocalDB
+# solo los 55 casos de persistencia LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~Persistencia"
 
-# solo los 781 casos sin LocalDB
+# solo los 784 casos sin LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName!~Persistencia"
 ```
 
 ### Cómo interpretar el resumen de `dotnet test`
 
-- **Ejecutadas** (`Pruebas totales`): casos descubiertos (830).
+- **Totales** (`Pruebas totales`): casos descubiertos (839).
 - **Fallidas** (`Con error` / `Incorrecto`): casos que no cumplieron su
   aserción; en una suite sana deben ser 0.
-- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 49
+- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 55
   de persistencia cuando LocalDB no está disponible.
 
-Con LocalDB disponible la corrida completa es **830 ejecutadas /
-0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto: **781
-ejecutadas / 0 fallidas / 49 omitidas**.
+Con LocalDB disponible la corrida final registró **839 aprobadas /
+0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **784
+ejecutadas / 0 fallidas / 55 omitidas**.
 
 ### Modo estricto: `REQUIERE_PERSISTENCIA=1`
 
@@ -1433,13 +1435,13 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln   # mismo comando único
 Remove-Item Env:REQUIERE_PERSISTENCIA                 # o cerrar la terminal
 ```
 
-Comportamiento verificado de los tres escenarios:
+Resultados de referencia para la suite vigente:
 
 | Escenario | Resultado |
 |---|---|
-| LocalDB disponible (con o sin `REQUIERE_PERSISTENCIA=1`) | 830 ejecutadas, 0 fallidas, 0 omitidas. |
-| Sin LocalDB, modo normal | 781 ejecutadas, 0 fallidas, **49 omitidas** con el motivo. |
-| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` | 830 ejecutadas, **49 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 781 correctas. |
+| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 839 aprobadas, 0 fallidas, 0 omitidas. |
+| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **55 omitidas** con el motivo. |
+| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 839 ejecutadas, **55 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
 
 - **Un fallo por ausencia de LocalDB es un problema de infraestructura,
   no es la detección de un defecto**: no prueba ningún comportamiento del
@@ -1463,11 +1465,8 @@ Remove-Item Env:LOCALDB_PROBE_DATASOURCE
 ## Defectos de la Práctica 2 (histórico)
 
 > Los conteos de esta sección (**303 casos**) corresponden a la suite de la
-> Práctica 2 en el momento en que se verificaron esos defectos. La suite
-> actual, con las operaciones de la Práctica 3, el Manejador de Documentos de
-> la Práctica 4 y las notificaciones de la Práctica 5, tiene 781
-> casos. Los resultados históricos no se reescriben ni se vuelven a atribuir
-> a prácticas posteriores.
+> Práctica 2 en el momento en que se verificaron esos defectos. Los conteos
+> vigentes están en [Pruebas](#pruebas).
 
 La suite de **Gestión de permisos** (RF-GP-01 a RF-GP-07) fue validada
 contra los seis defectos de la variante A de la Práctica 2: cada uno se

@@ -49,7 +49,7 @@ public class CorreosControllerTests
         Assert.Contains("Pendiente", json);
         Assert.Contains("Enviado", json);
         Assert.Contains("Fallido", json);
-        Assert.Contains("SMTP caido", json);
+        Assert.Contains("No se pudo enviar el correo.", json);
         Assert.Contains("intentos", json);
         Assert.Contains("fechaEnvio", json);
     }
@@ -120,7 +120,7 @@ public class CorreosControllerTests
         Assert.Contains(antiguo.Id.ToString(), jsonDetalle);
         Assert.Contains("antiguo@itla.edu.do", jsonDetalle);
         Assert.Contains("Fallido", jsonDetalle);
-        Assert.Contains("Host SMTP inalcanzable", jsonDetalle);
+        Assert.Contains("No se pudo enviar el correo.", jsonDetalle);
         Assert.DoesNotContain("TOKEN_SECRETO_NO_EXPONER", jsonDetalle);
         Assert.DoesNotContain("cuerpo", jsonDetalle, StringComparison.OrdinalIgnoreCase);
     }

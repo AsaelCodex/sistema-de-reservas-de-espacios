@@ -61,9 +61,9 @@ public class ColaCorreosWorker : BackgroundService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (Exception excepcion)
+        catch (Exception)
         {
-            _logger.LogError(excepcion, "Cola de correos: error al procesar el lote");
+            _logger.LogError("Cola de correos: error al procesar el lote");
         }
     }
 }

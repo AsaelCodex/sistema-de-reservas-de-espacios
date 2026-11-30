@@ -90,21 +90,21 @@ public class ProcesadorColaCorreosTests
         Assert.Equal(0, await procesador.ProcesarAsync());
         Assert.Equal(EstadoCorreo.Pendiente, correo.Estado);
         Assert.Equal(1, correo.Intentos);
-        Assert.Equal("Fallo SMTP #1", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
 
         // 2.º fallo: sigue Pendiente, Intentos = 2
         Assert.Equal(0, await procesador.ProcesarAsync());
         Assert.Equal(EstadoCorreo.Pendiente, correo.Estado);
         Assert.Equal(2, correo.Intentos);
-        Assert.Equal("Fallo SMTP #2", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
 
         // 3.er fallo: pasa a Fallido, Intentos = 3
         Assert.Equal(0, await procesador.ProcesarAsync());
         Assert.Equal(EstadoCorreo.Fallido, correo.Estado);
         Assert.Equal(3, correo.Intentos);
-        Assert.Equal("Fallo SMTP #3", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
 
         // 4.ª ejecución: ya no es candidato porque solo se consultan Pendiente
@@ -112,7 +112,7 @@ public class ProcesadorColaCorreosTests
         Assert.Equal(3, llamadasEnvio);
         Assert.Equal(EstadoCorreo.Fallido, correo.Estado);
         Assert.Equal(3, correo.Intentos);
-        Assert.Equal("Fallo SMTP #3", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
     }
 
@@ -128,7 +128,7 @@ public class ProcesadorColaCorreosTests
         Assert.Equal(0, enviados);
         Assert.Equal(EstadoCorreo.Pendiente, correo.Estado);
         Assert.Equal(1, correo.Intentos);
-        Assert.Equal("El servidor de correo no responde.", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
         Assert.Null(correo.FechaEnvio);
 
         _envio.Error = null;
@@ -152,7 +152,7 @@ public class ProcesadorColaCorreosTests
 
         Assert.Equal(EstadoCorreo.Fallido, correo.Estado);
         Assert.Equal(ProcesadorColaCorreos.LimiteIntentos, correo.Intentos);
-        Assert.Equal("Fallo permanente.", correo.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", correo.UltimoError);
 
         _envio.Error = null;
         var enviadosTrasFallido = await _procesador.ProcesarAsync();
@@ -176,7 +176,7 @@ public class ProcesadorColaCorreosTests
         Assert.Equal(2, enviados);
         Assert.Equal(EstadoCorreo.Pendiente, falla.Estado);
         Assert.Equal(1, falla.Intentos);
-        Assert.Equal("Solo este falla.", falla.UltimoError);
+        Assert.Equal("No se pudo enviar el correo.", falla.UltimoError);
         Assert.Equal(EstadoCorreo.Enviado, ok1.Estado);
         Assert.Equal(EstadoCorreo.Enviado, ok2.Estado);
         Assert.Equal(2, _envio.Enviados.Count);

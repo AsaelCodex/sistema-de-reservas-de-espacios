@@ -5,7 +5,7 @@ namespace SistemaDeReservas.Business.Reportes;
 
 /// <summary>
 /// RF-REP-02, RF-REP-03, RF-REP-04, RF-REP-05 y RF-NEG-08: reporte del módulo
-/// de negocio que responde qué espacios concentran más horas de uso efectivo y
+/// de negocio que responde qué espacios concentran más horas reservadas y
 /// cuántas reservas confirmadas o finalizadas reciben en el período. Filtra
 /// por la fecha de calendario <see cref="Reserva.Fecha"/> y nunca por
 /// <see cref="Reserva.CreadaEn"/>.
@@ -91,9 +91,12 @@ public class ReservasPorEspacioService
             .ToList();
 
         var totalReservas = grupos.Sum(g => g.CantidadReservas);
-        var totalHoras = Redondear(gruposPersistidos
+        // D-REP-06: recuperar el entero exacto de ticks de cada grupo evita
+        // que residuos de la división a horas alteren un punto medio del total.
+        var ticksTotales = gruposPersistidos
             .Where(g => g.CantidadReservas > 0)
-            .Sum(g => g.HorasTotales));
+            .Sum(g => decimal.Round(g.HorasTotales * TimeSpan.TicksPerHour));
+        var totalHoras = Redondear(ticksTotales / TimeSpan.TicksPerHour);
 
         var reporte = new ReporteReservasPorEspacio(
             rango.Desde,

@@ -57,6 +57,6 @@ public class CorreosController : ControllerBase
             intentos = correo.Intentos,
             fechaCreacion = correo.FechaCreacion,
             fechaEnvio = correo.FechaEnvio,
-            ultimoError = correo.UltimoError
+            ultimoError = ErrorPublicoCorreo.ParaConsulta(correo.UltimoError)
         };
 }
