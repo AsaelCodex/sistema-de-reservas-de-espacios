@@ -7,6 +7,8 @@ namespace SistemaDeReservas.API.Controllers;
 
 [ApiController]
 [Route("activar")]
+// Alias público para el frontend React (mismas acciones y reglas que /activar).
+[Route("api/activaciones")]
 public class ActivacionController : ControllerBase
 {
     private readonly ActivacionService _activacion;
