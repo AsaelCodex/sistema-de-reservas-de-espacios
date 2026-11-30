@@ -1,4 +1,5 @@
 using SistemaDeReservas.Core.Audit;
+using SistemaDeReservas.Business.Auditoria;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Features;
@@ -138,6 +139,8 @@ builder.Services.AddControllers(options =>
 });
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
 builder.Services.AddScoped<ITransaccionOperaciones, TransaccionOperaciones>();
+builder.Services.AddScoped<IConsultaHistorialAuditoria, ConsultaHistorialAuditoria>();
+builder.Services.AddScoped<ConsultaHistorialAuditoriaService>();
 builder.Services.AddScoped<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddScoped<ITokenActivacionRepository, TokenActivacionRepository>();
 builder.Services.AddScoped<IColaCorreosRepository, ColaCorreosRepository>();

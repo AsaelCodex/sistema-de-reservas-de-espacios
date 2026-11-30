@@ -65,10 +65,10 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
   El detalle y la evidencia están en `docs/matriz-requisitos.md`. La
   comprobación final desde un clon limpio (P4-04) está en
   `docs/practica-4-cierre.md`.
-- **Pruebas:** 857 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
+- **Pruebas:** 861 casos en verde, con 784 sin LocalDB —negocio con fakes, seguridad, correo,
   documentos, evaluación climática, notificaciones, reportes, controladores
   invocados en memoria, pruebas HTTP con `WebApplicationFactory` y el flujo real
-  permisos–reservas con repositorios de prueba— y 73 casos de persistencia
+  permisos–reservas con repositorios de prueba— y 77 casos de persistencia
   sobre SQL Server LocalDB (`SistemaDeReservas.Tests/Persistencia`), con una
   base propia por prueba que se elimina al terminar.
 - **Endpoints:**
@@ -113,11 +113,11 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 | `DELETE /api/documentos/{id}` | Eliminación lógica (204; 403 si es de otro Estándar) | Autenticado |
 | `GET /api/reportes/solicitudes-por-estado?desde=&hasta=` | Reporte del Core: solicitudes de permiso agrupadas por estado actual en el rango UTC `CreadaEn` | Autenticado |
 | `GET /api/reportes/reservas-por-espacio?desde=&hasta=` | Reporte del negocio: reservas `Confirmada` y `Finalizada` agrupadas por espacio (cantidad, horas totales y promedio) en el rango de `Fecha` | Autenticado |
+| `GET /api/auditoria` | Historial de auditoría con filtros opcionales de actor, tipo de entidad y fecha UTC | Administrador |
 
-- **Auditoría:** RF-AUD-01 a RF-AUD-05, incluido RF-DOC-06. Los eventos y
+- **Auditoría:** RF-AUD-01 a RF-AUD-07, incluido RF-DOC-06. Los eventos y
   ejemplos están en [Auditoría](#auditoría-asignación-4).
-- **Pendiente (piezas posteriores):** cierre de Auditoría (RF-AUD-06 y
-  RF-AUD-07) y el resto del módulo de negocio (RF-NEG-01 y RF-NEG-10).
+- **Pendiente (piezas posteriores):** RF-NEG-01 y RF-NEG-10 del módulo de negocio.
 
 ## Requisitos
 
@@ -1465,6 +1465,71 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName
 Remove-Item Env:REQUIERE_PERSISTENCIA
 ```
 
+### Consultar el historial
+
+`GET /api/auditoria` devuelve HTTP 200 y un arreglo al Administrador. Los
+registros se ordenan por `fechaUtc` descendente y, en empate, por `id`
+ascendente según SQL Server. Cada fila incluye `id`, `usuarioId`, `accion`,
+`tipoEntidad`, `entidadId`, `fechaUtc`, `valorAnterior` y `valorNuevo`.
+Los dos valores se devuelven como cadenas que contienen JSON.
+
+| Parámetro opcional | Significado |
+|---|---|
+| `usuarioId` | GUID del usuario que ejecutó la acción, con guiones y distinto de cero |
+| `entidad` | Tipo afectado (`Documento`, `SolicitudPermiso` o `Usuario`), sin distinguir mayúsculas |
+| `desde` | Fecha inicial UTC en formato `yyyy-MM-dd`, incluida desde las 00:00 |
+| `hasta` | Fecha final UTC en formato `yyyy-MM-dd`, incluido todo ese día y excluido el inicio del día siguiente |
+
+Se pueden usar solos o combinar mediante AND. Un filtro omitido deja su
+criterio abierto. Una búsqueda sin coincidencias devuelve `[]`. La API
+responde 400 ante parámetros vacíos, inválidos o un rango invertido, 401
+sin sesión válida y 403 con sesión de Estándar. El historial se consulta con
+GET. Las escrituras de la aplicación consisten en altas al ejecutar las
+operaciones auditadas.
+
+Después de ejecutar el ejemplo de subida, conserva `$documento.id` y
+`$objetivo.id`. Este recorrido toma el día UTC de la subida registrada.
+
+```powershell
+function Obtener-Auditoria([string] $query = '') {
+  curl.exe -fsS "$base/api/auditoria$query" -H "Authorization: $adm" | ConvertFrom-Json
+}
+
+$actor = $objetivo.id
+$subida = Obtener-Auditoria | Where-Object {
+  $_.entidadId -eq $documento.id -and $_.accion -eq 'SubirDocumento'
+}
+$dia = ([DateTimeOffset]$subida.fechaUtc).UtcDateTime.ToString('yyyy-MM-dd')
+
+# Solo registros que ejecutó la cuenta Estándar, incluida la subida.
+Obtener-Auditoria "?usuarioId=$actor"
+# Solo Documento. Incluye la subida y la eliminación del ejemplo.
+Obtener-Auditoria '?entidad=Documento'
+# Solo registros desde las 00:00 UTC del día de la subida.
+Obtener-Auditoria "?desde=$dia"
+# Solo registros hasta el último instante UTC de ese día.
+Obtener-Auditoria "?hasta=$dia"
+# Solo registros de ese día UTC.
+Obtener-Auditoria "?desde=$dia&hasta=$dia"
+# Incluye la subida. La eliminación del ejemplo fue realizada por otro actor.
+Obtener-Auditoria "?usuarioId=$actor&entidad=Documento&desde=$dia&hasta=$dia"
+
+curl.exe -s -o NUL -w "%{http_code}" "$base/api/auditoria?desde=2026-04-01&hasta=2026-03-31" `
+  -H "Authorization: $adm"
+# 400
+```
+
+La prueba automatizada usa cinco filas distinguibles. El rango de marzo
+incluye las filas a `2026-03-31T23:59:59.9999999Z` y excluye la fila de
+`2026-04-01T00:00:00Z`. El filtro combinado de actor, tipo y rango devuelve
+una sola de las dos filas que comparten el último instante de marzo.
+
+```powershell
+$env:REQUIERE_PERSISTENCIA = '1'
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~AuditoriaConsultaPersistenciaTests"
+Remove-Item Env:REQUIERE_PERSISTENCIA
+```
+
 ## Pruebas
 
 Desde la raíz del repositorio, un único comando ejecuta toda la suite:
@@ -1499,18 +1564,18 @@ La cobertura y la evidencia de auditoría están en la
   permisos–reservas con repositorios de prueba. Esta parte no necesita base
   de datos ni servidor externo (la evaluación climática usa un transporte
   falso y la prueba SMTP usa un listener local efímero en loopback).
-- **Entorno con persistencia**: los **73 casos de persistencia LocalDB**
+- **Entorno con persistencia**: los **77 casos de persistencia LocalDB**
   (`SistemaDeReservas.Tests/Persistencia`, RD-09) requieren **SQL Server
   LocalDB** instalado y accesible en `(localdb)\MSSQLLocalDB`. Cada una
   crea su propia base `Reservas_Tests_*`, aplica las migraciones sobre una
   base vacía y la elimina al terminar (también cuando la prueba falla);
   tras la corrida no queda ninguna base temporal.
 
-El total de **857 casos** cuenta cada combinación de datos de una teoría
+El total de **861 casos** cuenta cada combinación de datos de una teoría
 como un caso independiente.
 
 ```powershell
-# solo los 73 casos de persistencia LocalDB
+# solo los 77 casos de persistencia LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~Persistencia"
 
 # solo los 784 casos sin LocalDB
@@ -1519,15 +1584,15 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName
 
 ### Cómo interpretar el resumen de `dotnet test`
 
-- **Totales** (`Pruebas totales`): casos descubiertos (857).
+- **Totales** (`Pruebas totales`): casos descubiertos (861).
 - **Fallidas** (`Con error` / `Incorrecto`): casos que no cumplieron su
   aserción; en una suite sana deben ser 0.
-- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 73
+- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 77
   de persistencia cuando LocalDB no está disponible.
 
-Con LocalDB disponible la corrida final registró **857 aprobadas /
+Con LocalDB disponible la corrida final registró **861 aprobadas /
 0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **784
-ejecutadas / 0 fallidas / 73 omitidas**.
+ejecutadas / 0 fallidas / 77 omitidas**.
 
 ### Modo estricto: `REQUIERE_PERSISTENCIA=1`
 
@@ -1545,9 +1610,9 @@ Resultados de referencia para la suite vigente:
 
 | Escenario | Resultado |
 |---|---|
-| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 857 aprobadas, 0 fallidas, 0 omitidas. |
-| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **73 omitidas** con el motivo. |
-| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 857 ejecutadas, **73 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
+| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 861 aprobadas, 0 fallidas, 0 omitidas. |
+| Sin LocalDB, modo normal (esperado) | 784 ejecutadas, 0 fallidas, **77 omitidas** con el motivo. |
+| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 861 ejecutadas, **77 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 784 correctas. |
 
 - **Un fallo por ausencia de LocalDB es un problema de infraestructura,
   no es la detección de un defecto**: no prueba ningún comportamiento del

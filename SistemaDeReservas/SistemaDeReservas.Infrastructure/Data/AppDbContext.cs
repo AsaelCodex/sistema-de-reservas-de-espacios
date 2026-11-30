@@ -10,7 +10,18 @@ namespace SistemaDeReservas.Infrastructure.Data;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    {
+        // RF-AUD-06: SaveChanges solo acepta altas del historial.
+        SavingChanges += (_, _) =>
+        {
+            if (ChangeTracker.Entries<RegistroAuditoria>()
+                .Any(entrada => entrada.State is EntityState.Modified or EntityState.Deleted))
+            {
+                throw new InvalidOperationException("El historial de auditoría solo admite inserciones.");
+            }
+        };
+    }
     
     public DbSet<Usuario> Usuarios { get; set; }
     public DbSet<TokenActivacion> TokenActivaciones { get; set; }
