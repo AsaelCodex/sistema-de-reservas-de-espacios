@@ -96,5 +96,114 @@ git diff --check
 `git diff --check` pasó. Los TRX y el manifiesto `A4-02-evidencia.txt`
 quedaron como evidencia local.
 
-Para el cierre quedan la consulta administrativa con filtros, la verificación
-de inmutabilidad y la etiqueta final.
+La consulta administrativa y la verificación de inmutabilidad corresponden
+a A4-03. La etiqueta se decide después de revisar el cierre.
+
+## A4-03 · Consulta administrativa e inmutabilidad
+
+La rama local `feature/asignacion-4-consulta` parte del commit
+`45e92d33d503cfb6d13c99ba308223223dadf3d3` (A4-02), cuyo padre
+`d24737fc9b463a198399960afec25bf38ed51390` corresponde a A4-01. Se
+verificaron ambas migraciones en el árbol base. La referencia era de 857
+pruebas aprobadas. El encargo de cierre cubre RF-AUD-06, RF-AUD-07, RD-06,
+RD-07 y RD-11.
+
+### Resultado
+
+- `GET /api/auditoria` usa el filtro de autorización administrativa. Los
+  filtros opcionales son `usuarioId`, `entidad`, `desde` y `hasta`.
+  La consulta aplica los filtros en SQL Server y devuelve los ocho campos
+  del historial, con fecha descendente e ID ascendente para resolver empates.
+- Las fechas se interpretan como calendario UTC. La prueba incluye el
+  último tick de marzo y excluye exactamente las 00:00 UTC de abril.
+- La revisión de los accesos a `HistorialAuditoria` encontró dos puntos de
+  alta, en resoluciones y en `TransaccionOperaciones`, y el nuevo repositorio
+  de lectura sin seguimiento. El endpoint responde 405 a POST, PUT, PATCH y
+  DELETE. `AppDbContext` rechaza estados `Modified` y `Deleted` del historial
+  al guardar, en las variantes síncrona y asíncrona. La prueba vuelve a leer
+  la fila por HTTP y desde otro contexto, y compara todos sus campos.
+
+### Registro de aplicación y commit de Git
+
+Se usó un registro real devuelto por la API Docker al subir
+`acta-a403.txt` y el commit real de A4-02 que incorporó esa operación.
+
+| Campo | Registro de la aplicación | Commit de Git |
+|---|---|---|
+| Autor / actor | `usuarioId=7bd95e1a-e471-446d-a33d-b2581109cb3e`, cuenta administradora autenticada de prueba | Autor y confirmador `Asael` |
+| Acción / mensaje | `accion=SubirDocumento` | `feat(auditoria): registra eventos de documentos, usuarios y credenciales` |
+| Fecha | `fechaUtc=2026-11-30T03:22:18.3557628Z`, momento de la subida | Autoría y confirmación `2026-11-29T23:02:50-04:00`, equivalente a `2026-11-30T03:02:50Z` |
+| Identificador de registro | `id=c3eaf011-6567-4fdb-91e0-7aeb176c8622` | SHA `45e92d33d503cfb6d13c99ba308223223dadf3d3` |
+| Entidad afectada | `tipoEntidad=Documento`, `entidadId=e282178b-91f2-4660-99c4-4f4e0debda3a` | Árbol del repositorio. El diff de este commit abarca 48 archivos y el padre es `d24737fc9b463a198399960afec25bf38ed51390`. |
+| Valor anterior / diff | `valorAnterior={"Existe":false}` representa la ausencia del documento | El diff de `SubirDocumentoService.cs` muestra que antes se llamaba directamente a `_documentos.GuardarAsync`. |
+| Valor nuevo / diff | `valorNuevo={"Existe":true,"NombreOriginal":"acta-a403.txt","Tipo":"text/plain","TamanoBytes":28,"UsuarioId":"7bd95e1a-e471-446d-a33d-b2581109cb3e","Eliminado":false}` | El diff agrega `ParaDocumentoAsync` y el alta del historial con metadatos explícitos. El cambio completo registra 1 791 líneas añadidas y 247 retiradas. |
+
+La fila enlaza una operación de negocio concreta con su actor, sus
+metadatos y su estado en ejecución. Git conserva la estructura de
+versiones, el padre, el árbol y los cambios de los archivos. El SHA
+identifica una versión del código y el GUID identifica una ejecución
+registrada por esa versión.
+
+```powershell
+git show -s --format='%H%n%an%n%aI%n%cn%n%cI%n%s' 45e92d3
+git show --stat 45e92d3
+git show 45e92d3 -- SistemaDeReservas/SistemaDeReservas.Business/Documentos/SubirDocumentoService.cs
+```
+
+### Correcciones durante la verificación
+
+El primer clon se creó bajo la identidad del sandbox. Git rechazó
+inspeccionarlo desde la identidad que ejecuta LocalDB por la diferencia de
+propietario. Se creó un segundo clon con la misma identidad de principio a
+fin y se copiaron únicamente los archivos de código y pruebas de A4-03
+después de constatar que el clon estaba limpio.
+
+El primer recorrido Docker alcanzó la API demasiado pronto tras
+`up -d`. El puerto aceptó la conexión y la cerró antes de responder.
+Se corrigió el recorrido para esperar también ante cierres tempranos de
+conexión y se repitió el ciclo completo.
+
+### Persistencia en Docker
+
+Se construyó y arrancó el proyecto aislado `reservas-a403-45e92d3` con
+`docker compose`, `.env.example` y una configuración local que publica
+la API en el puerto 55173. Se subió el documento por HTTP y se consultó su
+auditoría antes y después de `down` sin `-v` y `up -d --no-build`.
+El volumen `reservas-a403-45e92d3_sqlserver-datos` siguió presente tras
+retirar los contenedores. El ID del contenedor SQL Server cambió de
+`be7f5d8a9ce9` a `171bc1b3dcd2`.
+
+Ambas consultas devolvieron HTTP 200 y los ocho campos de la misma fila,
+con JSON idéntico. `A4-03-docker-antes.json` y
+`A4-03-docker-despues.json` comparten el SHA-256
+`D57659E7B017CA161C92E157ABBDF29C4D01A090FCCDE27C7AA8FF358C855B34`.
+El recorrido y el resumen de Docker están en `TestResults/A4/`. Al
+terminar se detuvo la composición con los volúmenes conservados.
+
+
+### Suite y evidencia
+
+En LocalDB estricto se ejecutaron las cuatro pruebas nuevas en la rama y la
+suite completa desde un clon local del SHA base. El clon estaba limpio y
+sin artefactos de compilación. Se copiaron los ocho archivos de código
+y pruebas de A4-03 para verificar la entrega antes del commit.
+
+```powershell
+$env:REQUIERE_PERSISTENCIA = '1'
+dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~AuditoriaConsultaPersistenciaTests" --results-directory TestResults/A4 --logger "trx;LogFileName=A4-03-nuevas.trx"
+dotnet test SistemaDeReservas/SistemaDeReservas.sln
+git diff --check
+```
+
+En la corrida del clon se añadieron al comando de la suite el directorio de
+resultados y `--logger "trx;LogFileName=A4-03-suite.trx"` para guardar la
+evidencia fuera del clon.
+
+| TRX en `TestResults/A4/` | Aprobadas | Fallidas | Omitidas | Persistencia | SHA-256 |
+|---|---:|---:|---:|---:|---|
+| `A4-03-nuevas.trx` | 4 | 0 | 0 | 4 | `512685C7AFB8BD819AE3D45FEF282706CF394FD35A42AB945A5619CC04A1880C` |
+| `A4-03-suite.trx` | 861 | 0 | 0 | 77 | `EF6E323DBFD7CDFBB41AF08A867389162AFC7EF0744B5B99B85F5DD9AB0D1D66` |
+
+La suite pasó de 857 a 861 casos aprobados. El manifiesto
+`A4-03-evidencia.txt` y los detalles del clon y Docker están en
+`TestResults/A4/`. A4-03 queda sin commit para revisión.
