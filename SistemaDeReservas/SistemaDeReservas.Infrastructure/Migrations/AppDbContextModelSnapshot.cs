@@ -245,6 +245,37 @@ namespace SistemaDeReservas.Infrastructure.Migrations
                     b.ToTable("SolicitudesPermiso");
                 });
 
+            modelBuilder.Entity("SistemaDeReservas.Core.Reservations.Espacio", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("TipoEspacioId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UbicacionId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.HasIndex("TipoEspacioId");
+
+                    b.HasIndex("UbicacionId");
+
+                    b.ToTable("Espacios");
+                });
+
             modelBuilder.Entity("SistemaDeReservas.Core.Reservations.Reserva", b =>
                 {
                     b.Property<Guid>("Id")
@@ -258,6 +289,9 @@ namespace SistemaDeReservas.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("EspacioId")
+                        .HasColumnType("int");
 
                     b.Property<int>("Estado")
                         .HasColumnType("int");
@@ -276,11 +310,69 @@ namespace SistemaDeReservas.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EspacioId");
+
                     b.HasIndex("Fecha", "Estado", "Espacio");
 
                     b.HasIndex("UsuarioId", "Fecha", "Estado", "Espacio");
 
                     b.ToTable("Reservas");
+                });
+
+            modelBuilder.Entity("SistemaDeReservas.Core.Reservations.TipoEspacio", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.ToTable("TiposEspacio");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Nombre = "Sin especificar"
+                        });
+                });
+
+            modelBuilder.Entity("SistemaDeReservas.Core.Reservations.Ubicacion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Nombre")
+                        .IsUnique();
+
+                    b.ToTable("Ubicaciones");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Nombre = "Sin especificar"
+                        });
                 });
 
             modelBuilder.Entity("SistemaDeReservas.Core.Users.CodigoRecuperacion", b =>
@@ -475,13 +567,40 @@ namespace SistemaDeReservas.Infrastructure.Migrations
                     b.Navigation("Solicitante");
                 });
 
+            modelBuilder.Entity("SistemaDeReservas.Core.Reservations.Espacio", b =>
+                {
+                    b.HasOne("SistemaDeReservas.Core.Reservations.TipoEspacio", "TipoEspacio")
+                        .WithMany()
+                        .HasForeignKey("TipoEspacioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SistemaDeReservas.Core.Reservations.Ubicacion", "Ubicacion")
+                        .WithMany()
+                        .HasForeignKey("UbicacionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("TipoEspacio");
+
+                    b.Navigation("Ubicacion");
+                });
+
             modelBuilder.Entity("SistemaDeReservas.Core.Reservations.Reserva", b =>
                 {
+                    b.HasOne("SistemaDeReservas.Core.Reservations.Espacio", "EspacioCatalogo")
+                        .WithMany()
+                        .HasForeignKey("EspacioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("SistemaDeReservas.Core.Users.Usuario", "Usuario")
                         .WithMany()
                         .HasForeignKey("UsuarioId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("EspacioCatalogo");
 
                     b.Navigation("Usuario");
                 });

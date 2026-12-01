@@ -29,8 +29,7 @@ public class ReservaRepository : IReservaRepository
 
     public async Task GuardarAsync(Reserva reserva, CancellationToken cancellationToken = default)
     {
-        _context.Reservas.Add(reserva);
-        await _context.SaveChangesAsync(cancellationToken);
+        await InsertarAsync(reserva, comprobarDisponibilidad: false, cancellationToken);
     }
 
     /// <summary>
@@ -41,36 +40,65 @@ public class ReservaRepository : IReservaRepository
     /// primera y se rechaza, en lugar de guardar un duplicado. Un fallo al
     /// adquirir el bloqueo no se confunde con un conflicto de horario.
     /// </summary>
-    public async Task<ResultadoAgregarReserva> AgregarSiDisponibleAsync(
+    public Task<ResultadoAgregarReserva> AgregarSiDisponibleAsync(
         Reserva reserva,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        InsertarAsync(reserva, comprobarDisponibilidad: true, cancellationToken);
+
+    private async Task<ResultadoAgregarReserva> InsertarAsync(
+        Reserva reserva,
+        bool comprobarDisponibilidad,
+        CancellationToken cancellationToken)
     {
         await using var transaccion = await _context.Database.BeginTransactionAsync(cancellationToken);
+        var espacioIdAnterior = reserva.EspacioId;
+        Espacio? espacioNuevo = null;
 
         try
         {
-            var codigoBloqueo = await AdquirirBloqueoAsync(reserva, cancellationToken);
-            if (codigoBloqueo < 0)
+            if (comprobarDisponibilidad)
             {
-                await transaccion.RollbackAsync(cancellationToken);
-                return ResultadoAgregarReserva.BloqueoNoAdquirido;
+                var codigoBloqueo = await AdquirirBloqueoAsync(reserva, cancellationToken);
+                if (codigoBloqueo < 0)
+                {
+                    await transaccion.RollbackAsync(cancellationToken);
+                    return ResultadoAgregarReserva.BloqueoNoAdquirido;
+                }
+
+                if (await ExisteSolapamientoAsync(reserva, cancellationToken))
+                {
+                    await transaccion.RollbackAsync(cancellationToken);
+                    return ResultadoAgregarReserva.Conflicto;
+                }
             }
 
-            var fecha = reserva.Fecha.Date;
-            var estadosBloqueantes = DisponibilidadReserva.EstadosBloqueantes;
-            var hayConflicto = await _context.Reservas.AnyAsync(
-                existente =>
-                    existente.Espacio.Trim().ToUpper() == reserva.Espacio &&
-                    existente.Fecha == fecha &&
-                    estadosBloqueantes.Contains(existente.Estado) &&
-                    reserva.HoraInicio < existente.HoraFin &&
-                    reserva.HoraFin > existente.HoraInicio,
-                cancellationToken);
-
-            if (hayConflicto)
+            // RF-NEG-01: se usa la misma expresión de SQL Server que en el backfill.
+            var nombre = await _context.Database
+                .SqlQuery<string>($"SELECT TRIM(UPPER({reserva.Espacio})) AS [Value]")
+                .SingleAsync(cancellationToken);
+            reserva.EspacioId = await BuscarEspacioIdAsync(nombre, cancellationToken);
+            if (reserva.EspacioId == 0)
             {
-                await transaccion.RollbackAsync(cancellationToken);
-                return ResultadoAgregarReserva.Conflicto;
+                // Todas las altas toman el mismo bloqueo, incluso en fechas distintas.
+                // El índice único aplica la equivalencia de nombres de SQL Server.
+                await _context.TiposEspacio
+                    .FromSql($"SELECT * FROM [TiposEspacio] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {TipoEspacio.SinEspecificarId}")
+                    .AsNoTracking()
+                    .SingleAsync(cancellationToken);
+
+                reserva.EspacioId = await BuscarEspacioIdAsync(nombre, cancellationToken);
+                if (reserva.EspacioId == 0)
+                {
+                    espacioNuevo = new Espacio
+                    {
+                        Nombre = nombre,
+                        TipoEspacioId = TipoEspacio.SinEspecificarId,
+                        UbicacionId = Ubicacion.SinEspecificarId
+                    };
+                    _context.Espacios.Add(espacioNuevo);
+                    await _context.SaveChangesAsync(cancellationToken);
+                    reserva.EspacioId = espacioNuevo.Id;
+                }
             }
 
             _context.Reservas.Add(reserva);
@@ -81,6 +109,10 @@ public class ReservaRepository : IReservaRepository
         catch
         {
             _context.Entry(reserva).State = EntityState.Detached;
+            if (espacioNuevo is not null)
+                _context.Entry(espacioNuevo).State = EntityState.Detached;
+            reserva.EspacioCatalogo = null;
+            reserva.EspacioId = espacioIdAnterior;
             try
             {
                 await transaccion.RollbackAsync(CancellationToken.None);
@@ -92,6 +124,25 @@ public class ReservaRepository : IReservaRepository
 
             throw;
         }
+    }
+
+    private Task<int> BuscarEspacioIdAsync(string nombre, CancellationToken cancellationToken) =>
+        _context.Espacios.Where(espacio => espacio.Nombre == nombre)
+            .Select(espacio => espacio.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+
+    private Task<bool> ExisteSolapamientoAsync(Reserva reserva, CancellationToken cancellationToken)
+    {
+        var fecha = reserva.Fecha.Date;
+        var estadosBloqueantes = DisponibilidadReserva.EstadosBloqueantes;
+        return _context.Reservas.AnyAsync(
+            existente =>
+                existente.Espacio.Trim().ToUpper() == reserva.Espacio &&
+                existente.Fecha == fecha &&
+                estadosBloqueantes.Contains(existente.Estado) &&
+                reserva.HoraInicio < existente.HoraFin &&
+                reserva.HoraFin > existente.HoraInicio,
+            cancellationToken);
     }
 
     public Task<Reserva?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
