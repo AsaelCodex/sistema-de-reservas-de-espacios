@@ -1,12 +1,20 @@
 # Contrato del módulo de negocio — Reservas
 
-Requisitos: RF-NEG-02, RF-NEG-06 y RD-04. Complementa
+Requisitos: RF-NEG-01, RF-NEG-02, RF-NEG-06 y RD-04. Complementa
 `docs/maquina-de-estados.md` y `docs/requerimientos-core.md`.
 
 Este documento define las operaciones del módulo de reservas y su
 autorización. Las siete operaciones están implementadas como servicios y
 expuestas por endpoints protegidos en la práctica 3; el flujo completo
 solicitud–aprobación–reserva está verificado con servicios reales.
+
+## Modelo vigente
+
+Cada reserva conserva su propietario y referencia un espacio persistido.
+Cada espacio referencia un tipo y una ubicación. La API recibe el nombre del
+espacio y lo resuelve al crear la reserva. Las consultas siguen devolviendo
+el texto guardado en la reserva. El [modelo de negocio](modelo-negocio.md)
+describe el diagrama, la migración y el significado de **Sin especificar**.
 
 ## Actores
 
@@ -147,6 +155,12 @@ fila. La prueba `Crear_WhenDateLockIsHeld_ReturnsLockNotAcquiredWithoutInsert`
 retiene el bloqueo desde otra transacción y verifica que no se inserta nada y
 que el resultado no es un conflicto de horario.
 
+La resolución del catálogo se ejecuta después de comprobar la disponibilidad
+y dentro de esa transacción. Si falta el espacio, una lectura con bloqueo
+de actualización de la fila del tipo **Sin especificar** serializa las altas,
+también entre fechas distintas. El repositorio vuelve a buscar antes de
+insertar el espacio y confirma ambas escrituras juntas.
+
 Las consultas se resuelven en el repositorio (no en memoria) y ordenan por
 `Fecha`, `HoraInicio` e `Id` para que el resultado sea determinista.
 
@@ -187,7 +201,8 @@ práctica 3:
 - Notificaciones propias del dominio (RF-NEG-07 / RF-NOT-03): pieza de
   Notificaciones (S11-S12).
 - Reportes agregados (RF-NEG-08 / RF-REP-02): pieza de Reportes (S12).
-- Adjuntos de documentos (RF-NEG-10): pieza de Documentos (S9).
+- Adjuntos de documentos a reservas (RF-NEG-10). Funcionalidad opcional
+  sin implementar. Los requisitos de la Pieza 3 aplican si se incorpora.
 
 RF-NEG-02 (cinco funcionalidades separables) y RF-NEG-06 (operaciones
 protegidas por Control de Acceso) quedan **verificados** en esta entrega: las
