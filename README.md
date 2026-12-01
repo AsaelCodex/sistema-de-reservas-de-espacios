@@ -66,10 +66,10 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
   El detalle y la evidencia están en `docs/matriz-requisitos.md`. La
   comprobación final desde un clon limpio (P4-04) está en
   `docs/practica-4-cierre.md`.
-- **Pruebas:** 867 casos en verde, con 790 sin LocalDB —negocio con fakes, seguridad, correo,
+- **Pruebas:** 873 casos aprobados en modo estricto, con 790 sin LocalDB —negocio con fakes, seguridad, correo,
   documentos, evaluación climática, notificaciones, reportes, controladores
   invocados en memoria, pruebas HTTP con `WebApplicationFactory` y el flujo real
-  permisos–reservas con repositorios de prueba— y 77 casos de persistencia
+  permisos–reservas con repositorios de prueba— y 83 casos de persistencia
   sobre SQL Server LocalDB (`SistemaDeReservas.Tests/Persistencia`), con una
   base propia por prueba que se elimina al terminar.
 - **Endpoints:**
@@ -120,7 +120,11 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 
 - **Auditoría:** RF-AUD-01 a RF-AUD-07, incluido RF-DOC-06. Los eventos y
   ejemplos están en [Auditoría](#auditoría-asignación-4).
-- **Pendiente (piezas posteriores):** RF-NEG-01 y RF-NEG-10 del módulo de negocio.
+- **RF-NEG-01 verificado.** El modelo y la migración se describen en
+  [Modelo de reservas](docs/modelo-negocio.md) y las pruebas se detallan en la
+  [matriz de requisitos](docs/matriz-requisitos.md#módulo-de-negocio--reservas-de-espacios).
+- **RF-NEG-10.** Los adjuntos de documentos a reservas son una funcionalidad
+  opcional sin implementar. Los requisitos de la Pieza 3 aplican si se incorpora.
 
 ## Requisitos
 
@@ -516,6 +520,33 @@ curl.exe -s -X PUT "$base/api/reservas/<id>/finalizar" -H "Authorization: $adm" 
 El 503 no se provoca con una petición normal: requiere que `sp_getapplock`
 falle. Está cubierto por la prueba automatizada
 `ReservasControllerTests.Post_WhenLockIsNotAcquired_ReturnsServiceUnavailable`.
+
+## Modelo de reservas (RF-NEG-01)
+
+Reserva, Espacio, TipoEspacio y Ubicación se relacionan mediante claves
+foráneas de SQL Server. La creación por nombre conserva el contrato de
+`POST /api/reservas`, crea el espacio si falta y usa **Sin especificar**
+para el tipo y la ubicación cuando faltan esos datos. La migración
+`20261201163112_AddModeloNegocioReservas` vincula las reservas anteriores
+conservando su texto y demás valores. El [modelo de negocio](docs/modelo-negocio.md)
+documenta el diagrama, la compatibilidad y la transacción.
+
+Para reproducir la verificación desde la raíz con SQL Server LocalDB
+`MSSQLLocalDB` instalado, ejecuta en PowerShell:
+
+```powershell
+dotnet restore SistemaDeReservas/SistemaDeReservas.sln
+dotnet build SistemaDeReservas/SistemaDeReservas.sln --no-restore
+$env:REQUIERE_PERSISTENCIA = '1'
+try {
+    dotnet test SistemaDeReservas/SistemaDeReservas.sln --no-build
+} finally {
+    Remove-Item Env:REQUIERE_PERSISTENCIA
+}
+```
+
+La suite usa bases aisladas. Para repetir solo RF-NEG-01, añade
+`--filter "Requerimiento=RF-NEG-01"` al comando de pruebas.
 
 ## Documentos (práctica 4)
 
@@ -1150,7 +1181,7 @@ Authorization: Bearer <token-administrador>
 
 ### 6. Evidencia automatizada vs. demostración operativa y pendientes
 
-- **Evidencia automatizada (781 casos en verde con `REQUIERE_PERSISTENCIA=1`):**
+- **Evidencia histórica de P5-04 (781 casos en verde con `REQUIERE_PERSISTENCIA=1`):**
   - `ConfiguracionCorreoTests` (`RF-NOT-13`, `RD-07`, `RD-08`, `RD-10`):
     lectura de `CorreoSmtp__*`, fallback a `.eml` sin host, validación de
     remitente/puerto/SSL/credenciales incompletas, envío SMTP real contra un
@@ -1580,18 +1611,20 @@ La cobertura y la evidencia de auditoría están en la
   permisos–reservas con repositorios de prueba. Esta parte no necesita base
   de datos ni servidor externo (la evaluación climática usa un transporte
   falso y la prueba SMTP usa un listener local efímero en loopback).
-- **Entorno con persistencia**: los **77 casos de persistencia LocalDB**
+- **Entorno con persistencia**: los **83 casos de persistencia LocalDB**
   (`SistemaDeReservas.Tests/Persistencia`, RD-09) requieren **SQL Server
   LocalDB** instalado y accesible en `(localdb)\MSSQLLocalDB`. Cada una
   crea su propia base `Reservas_Tests_*`, aplica las migraciones sobre una
   base vacía y la elimina al terminar (también cuando la prueba falla);
   tras la corrida no queda ninguna base temporal.
 
-El total de **867 casos** cuenta cada combinación de datos de una teoría
-como un caso independiente.
+La suite vigente suma **873 casos** (790 sin LocalDB y 83 de
+persistencia). Cada combinación de datos de una teoría cuenta como un caso.
+La referencia histórica previa a RF-NEG-01 era de 867 casos (790 sin LocalDB
+y 77 de persistencia).
 
 ```powershell
-# solo los 77 casos de persistencia LocalDB
+# solo los 83 casos de persistencia LocalDB
 dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName~Persistencia"
 
 # solo los 790 casos sin LocalDB
@@ -1600,15 +1633,20 @@ dotnet test SistemaDeReservas/SistemaDeReservas.sln --filter "FullyQualifiedName
 
 ### Cómo interpretar el resumen de `dotnet test`
 
-- **Totales** (`Pruebas totales`): casos descubiertos (867).
+- **Totales** (`Pruebas totales`): casos descubiertos (873).
 - **Fallidas** (`Con error` / `Incorrecto`): casos que no cumplieron su
   aserción; en una suite sana deben ser 0.
-- **Omitidas** (`Omitido`): casos que no corrieron. Solo aparecen los 77
+- **Omitidas** (`Omitido`): casos que no corrieron. En modo normal se omiten los 83
   de persistencia cuando LocalDB no está disponible.
 
-Con LocalDB disponible la corrida final registró **867 aprobadas /
+Con LocalDB disponible la corrida de RF-NEG-01 registró **873 aprobadas /
 0 fallidas / 0 omitidas**. Sin LocalDB y sin modo estricto se esperan **790
-ejecutadas / 0 fallidas / 77 omitidas**.
+aprobadas / 0 fallidas / 83 omitidas**.
+
+Durante el cierre de RF-NEG-01, `dotnet restore` y `dotnet build` finalizaron
+con el aviso `NU1900`. La consulta de vulnerabilidades de paquetes quedó sin
+completar porque el origen de NuGet no estaba accesible. La evaluación de
+vulnerabilidades queda pendiente.
 
 ### Modo estricto: `REQUIERE_PERSISTENCIA=1`
 
@@ -1626,9 +1664,9 @@ Resultados de referencia para la suite vigente:
 
 | Escenario | Resultado |
 |---|---|
-| LocalDB disponible (corrida final con `REQUIERE_PERSISTENCIA=1`) | 867 aprobadas, 0 fallidas, 0 omitidas. |
-| Sin LocalDB, modo normal (esperado) | 790 ejecutadas, 0 fallidas, **77 omitidas** con el motivo. |
-| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 867 ejecutadas, **77 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 790 correctas. |
+| LocalDB disponible (corrida de RF-NEG-01 con `REQUIERE_PERSISTENCIA=1`) | 873 aprobadas, 0 fallidas, 0 omitidas. |
+| Sin LocalDB, modo normal (esperado) | 790 aprobadas, 0 fallidas, **83 omitidas** con el motivo. |
+| Sin LocalDB, `REQUIERE_PERSISTENCIA=1` (esperado) | 790 aprobadas, **83 fallidas** por infraestructura (`InvalidOperationException` de `BasePruebaPersistencia.InitializeAsync` indicando que LocalDB no está disponible), 0 omitidas. |
 
 - **Un fallo por ausencia de LocalDB es un problema de infraestructura,
   no es la detección de un defecto**: no prueba ningún comportamiento del
