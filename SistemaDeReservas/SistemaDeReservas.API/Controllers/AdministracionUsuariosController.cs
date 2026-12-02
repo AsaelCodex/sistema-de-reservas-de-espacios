@@ -140,7 +140,7 @@ public class AdministracionUsuariosController : ControllerBase
 
         return resultado.Estado switch
         {
-            EstadoRestablecimiento.CodigoEnviado => Ok(new
+            EstadoRestablecimiento.CodigoEnviado or EstadoRestablecimiento.CodigoNoEncolado => Ok(new
             {
                 id = resultado.Usuario!.Id,
                 mensaje = resultado.Mensaje

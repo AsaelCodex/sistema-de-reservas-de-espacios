@@ -16,7 +16,14 @@ public class ColaCorreosRepository : IColaCorreosRepository
     public async Task EncolarAsync(CorreoEnCola correo, CancellationToken cancellationToken = default)
     {
         _context.CorreosEnCola.Add(correo);
-        await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ErrorEncoladoCorreoException(error);
+        }
     }
 
     public async Task<IReadOnlyList<CorreoEnCola>> ObtenerPendientesAsync(

@@ -56,7 +56,7 @@ public class RecuperacionContrasenaService
 
         return await _transaccion.ParaUsuarioAsync(usuario.Id, async () =>
         {
-            await RecuperacionContrasena.EmitirAsync(usuario, _codigos, _colaCorreos, cancellationToken);
+            await RecuperacionContrasena.EmitirAsync(usuario, _codigos, _colaCorreos, DateTime.UtcNow, cancellationToken);
             return ResultadoRecuperacion.Iniciado();
         }, cancellationToken);
     }

@@ -12,8 +12,10 @@ public static class RecuperacionContrasena
     public const string AsuntoCorreo = "Recuperación de contraseña";
 
     public static (string Codigo, DateTime EmitidoEn, DateTime VencimientoEn) CrearCodigo()
+        => CrearCodigo(DateTime.UtcNow);
+
+    private static (string Codigo, DateTime EmitidoEn, DateTime VencimientoEn) CrearCodigo(DateTime emitidoEn)
     {
-        var emitidoEn = DateTime.UtcNow;
         var vencimientoEn = emitidoEn.AddMinutes(VigenciaCodigoMinutos);
         var codigo = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         return (codigo, emitidoEn, vencimientoEn);
@@ -21,10 +23,10 @@ public static class RecuperacionContrasena
 
     internal static async Task<DateTime> EmitirAsync(
         Usuario usuario, ICodigoRecuperacionRepository codigos, IColaCorreosRepository cola,
-        CancellationToken cancellationToken)
+        DateTime fechaUtc, CancellationToken cancellationToken)
     {
         await codigos.EliminarPorUsuarioAsync(usuario.Id, cancellationToken);
-        var (codigo, emitidoEn, vencimientoEn) = CrearCodigo();
+        var (codigo, emitidoEn, vencimientoEn) = CrearCodigo(fechaUtc);
         await codigos.GuardarAsync(new CodigoRecuperacion
         {
             Id = Guid.NewGuid(),
