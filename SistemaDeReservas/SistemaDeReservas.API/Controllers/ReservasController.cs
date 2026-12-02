@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 using SistemaDeReservas.API.Autorizacion;
 using SistemaDeReservas.API.Models;
 using SistemaDeReservas.Business.Clima;
@@ -40,6 +41,7 @@ public class ReservasController : ControllerBase
     }
 
     [HttpPost]
+    [ValidarEntradaReserva]
     [RequiereRol(NivelOperacion.Autenticado)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -61,7 +63,7 @@ public class ReservasController : ControllerBase
         var resultado = await _crear.CrearAsync(
             Actor(consulta.Usuario.Id, consulta.Usuario.Rol),
             request?.Espacio,
-            request?.Fecha ?? default,
+            request?.Fecha.Date ?? default,
             request?.HoraInicio ?? default,
             request?.HoraFin ?? default,
             cancellationToken);
@@ -83,6 +85,23 @@ public class ReservasController : ControllerBase
                 StatusCodes.Status503ServiceUnavailable,
                 new { mensaje = resultado.Mensaje })
         };
+    }
+
+    private sealed class ValidarEntradaReservaAttribute : ActionFilterAttribute
+    {
+        // Se ejecuta antes de ModelStateInvalidFilter (-2000), solo en este POST.
+        public ValidarEntradaReservaAttribute() => Order = -2001;
+
+        public override void OnActionExecuting(ActionExecutingContext context)
+        {
+            if (!context.ModelState.IsValid)
+            {
+                context.Result = new BadRequestObjectResult(new
+                {
+                    mensaje = "Indique un espacio, una fecha y un horario válidos."
+                });
+            }
+        }
     }
 
     [HttpGet("mias")]

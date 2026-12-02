@@ -36,6 +36,7 @@ public static class InicializadorArranque
             1,
             app.Configuration.GetValue("InicializacionBaseDatos:IntentosMaximos", 12));
         var db = servicios.GetRequiredService<AppDbContext>();
+        var correlacion = DiagnosticoSql.Correlacion(Guid.NewGuid());
 
         for (var intento = 1; ; intento++)
         {
@@ -48,28 +49,30 @@ public static class InicializadorArranque
 
                 await db.Database.MigrateAsync();
 
-                app.Logger.LogInformation("Migraciones de base de datos aplicadas.");
+                app.Logger.LogInformation(new EventId(4101, "MigracionesAplicadas"),
+                    "Migraciones de base de datos aplicadas. Correlación: {Correlacion}.", correlacion);
                 return;
             }
             catch (Exception excepcion)
                 when (intento < intentosMaximos && EsTransitorio(excepcion))
             {
                 var espera = TimeSpan.FromSeconds(Math.Min(2 * intento, 10));
-                app.Logger.LogWarning(
-                    excepcion,
-                    "SQL Server aún no está disponible; reintento {Intento}/{Total} en {Segundos} s.",
+                app.Logger.LogWarning(new EventId(4102, "ReintentoMigraciones"),
+                    "SQL Server aún no está disponible; reintento de migraciones {Intento}/{Total} en {Segundos} s. Correlación: {Correlacion}. Código SQL: {CodigoSql}.",
                     intento,
                     intentosMaximos,
-                    espera.TotalSeconds);
+                    espera.TotalSeconds,
+                    correlacion,
+                    DiagnosticoSql.CodigoSql(excepcion));
 
                 await Task.Delay(espera);
             }
             catch (Exception excepcion)
             {
-                app.Logger.LogCritical(
-                    excepcion,
-                    "No fue posible aplicar las migraciones; la aplicación no arrancará.");
-                throw;
+                app.Logger.LogCritical(new EventId(4103, "FalloMigraciones"),
+                    "No fue posible aplicar las migraciones. Correlación: {Correlacion}. Código SQL: {CodigoSql}.",
+                    correlacion, DiagnosticoSql.CodigoSql(excepcion));
+                throw new InvalidOperationException("No fue posible aplicar las migraciones.");
             }
         }
     }
@@ -86,10 +89,21 @@ public static class InicializadorArranque
         }
 
         var servicio = servicios.GetRequiredService<AdministradorInicialService>();
-        var resultado = await servicio.AsegurarAsync(
-            app.Configuration["AdministradorInicial:Nombre"],
-            app.Configuration["AdministradorInicial:Correo"],
-            app.Configuration["AdministradorInicial:Contrasena"]);
+        ResultadoAdministradorInicial resultado;
+        try
+        {
+            resultado = await servicio.AsegurarAsync(
+                app.Configuration["AdministradorInicial:Nombre"],
+                app.Configuration["AdministradorInicial:Correo"],
+                app.Configuration["AdministradorInicial:Contrasena"]);
+        }
+        catch (Exception excepcion)
+        {
+            app.Logger.LogCritical(new EventId(4104, "FalloAdministradorInicial"),
+                "No fue posible inicializar el administrador. Correlación: {Correlacion}. Código SQL: {CodigoSql}.",
+                DiagnosticoSql.Correlacion(Guid.NewGuid()), DiagnosticoSql.CodigoSql(excepcion));
+            throw new InvalidOperationException("No fue posible inicializar el administrador.");
+        }
 
         if (resultado.EsError)
         {

@@ -3,6 +3,7 @@ using SistemaDeReservas.Business.Auditoria;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Logging.Abstractions;
 using SistemaDeReservas.API.Autorizacion;
 using SistemaDeReservas.API.Startup;
 using SistemaDeReservas.API.Workers;
@@ -87,8 +88,12 @@ if (EstaDentroDe(rutaDocumentos, rutaWwwRoot))
 var configuracionCorreo = ConfiguracionCorreoSmtp.LeerYValidar(builder.Configuration);
 
 // Add services to the container.
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(connectionString));
+builder.Services.AddSingleton<DiagnosticoSql>();
+// EF registra texto de comandos y objetos Exception incluso sin datos sensibles habilitados.
+builder.Services.AddDbContext<AppDbContext>((servicios, options) =>
+    options.UseSqlServer(connectionString)
+        .UseLoggerFactory(NullLoggerFactory.Instance)
+        .AddInterceptors(servicios.GetRequiredService<DiagnosticoSql>()));
 builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = limiteSolicitudDocumentos);
 builder.WebHost.ConfigureKestrel(options =>
@@ -96,7 +101,7 @@ builder.WebHost.ConfigureKestrel(options =>
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add(new TypeFilterAttribute(typeof(AutorizacionRolFilter)));
-});
+}).AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
 builder.Services.AddScoped<ITransaccionOperaciones, TransaccionOperaciones>();
 builder.Services.AddScoped<IConsultaHistorialAuditoria, ConsultaHistorialAuditoria>();
@@ -163,6 +168,19 @@ builder.Services.AddHostedService<ColaCorreosWorker>();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// RD-08: una excepción de infraestructura tiene la misma respuesta pública
+// en cualquier entorno. El diagnóstico de la petición no incluye su excepción.
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    SuppressDiagnosticsCallback = _ => true,
+    ExceptionHandler = async contexto =>
+    {
+        app.Logger.LogError("Falló una solicitud. Identificador: {Id}.", contexto.TraceIdentifier);
+        contexto.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await contexto.Response.WriteAsJsonAsync(new { mensaje = "No fue posible completar la operación." });
+    }
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
