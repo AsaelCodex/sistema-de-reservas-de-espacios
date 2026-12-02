@@ -136,8 +136,7 @@ public sealed record ConfiguracionCorreoSmtp(
         loggerFactory?
             .CreateLogger("Correos")
             .LogWarning(
-                "SMTP no configurado (CorreoSmtp:Host); los correos se guardarán en {Directorio}",
-                DirectorioRespaldo);
+                "SMTP no configurado. Se utiliza el transporte de respaldo a archivos.");
 
         return new ArchivoEnvioCorreo(DirectorioRespaldo);
     }
