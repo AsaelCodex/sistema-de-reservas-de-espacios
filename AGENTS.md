@@ -21,6 +21,7 @@ convenciones y los límites que deben respetarse al modificar el repositorio.
 | `SistemaDeReservas.Business` | Servicios, políticas y reglas de negocio. Depende de Core. |
 | `SistemaDeReservas.Infrastructure` | EF Core/SQL Server, repositorios, hash de contraseñas, almacenamiento de documentos, envío de correo y cliente de WeatherAPI. Implementa los puertos del Core. |
 | `SistemaDeReservas.API` | Controladores, filtro de autorización, DTOs, composición de dependencias y `ColaCorreosWorker`. No contiene reglas de negocio. |
+| `SistemaDeReservas.CoreHost` | Ejecutable independiente del Core. Compila sus fuentes compartidas y aplica migraciones propias a una base exclusiva. |
 | `SistemaDeReservas.Tests` | Pruebas xUnit, fakes, pruebas HTTP con `WebApplicationFactory` y pruebas de persistencia con SQL Server LocalDB. |
 
 Reglas estructurales:
@@ -81,6 +82,12 @@ de aceptación en `docs/requerimientos-core.md`. No inventar requisitos ni
 cambiar su significado.
 
 ## 5. Etapa actual y alcance de la Práctica 5
+
+La etapa vigente es la verificación del backend para v1.0.0. Incluye
+Auditoría, RF-DOC-06 y RF-NEG-01, incorporados después de la Práctica 5.
+Consulta [el cierre final](docs/cierre-final-backend.md) para el estado
+verificado y los pendientes. Los límites de la Práctica 5 en las secciones
+5, 9 y 11 corresponden a esa entrega histórica.
 
 Están implementadas y verificadas:
 
