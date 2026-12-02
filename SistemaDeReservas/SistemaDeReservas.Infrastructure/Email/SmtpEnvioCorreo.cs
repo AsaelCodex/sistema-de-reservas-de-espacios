@@ -80,6 +80,7 @@ public class SmtpEnvioCorreo : IEnvioCorreo
         using var cliente = new SmtpClient(_host, _puerto)
         {
             EnableSsl = _ssl,
+            UseDefaultCredentials = false,
             DeliveryMethod = SmtpDeliveryMethod.Network,
             Timeout = _timeoutMs
         };
