@@ -84,6 +84,38 @@ public class RestablecerContrasenaTests
     }
 
     [Fact]
+    [Trait("Requerimiento", "RF-CA-13")]
+    [Trait("Requerimiento", "RD-11")]
+    public async Task Forzar_DemoraEntreFases_ConservaVigenciaCompletaDelCodigo()
+    {
+        var usuario = await RegistrarYActivarAsync(Correo);
+        var inicio = new DateTimeOffset(2026, 4, 1, 12, 0, 0, TimeSpan.Zero);
+        var reloj = new FakeTimeProvider(inicio);
+        var demora = TimeSpan.FromMinutes(RecuperacionContrasena.VigenciaCodigoMinutos + 1);
+        var fases = 0;
+        var transaccion = new FakeTransaccionOperaciones
+        {
+            AntesDeOperacionUsuario = () =>
+            {
+                if (++fases == 2)
+                    reloj.Avanzar(demora);
+            }
+        };
+        var servicio = new RestablecerContrasenaService(
+            transaccion, _usuarios, _codigos, _colaCorreos, _sesiones, reloj);
+
+        var resultado = await servicio.RestablecerAsync(Guid.NewGuid(), usuario.Id);
+
+        Assert.Equal(EstadoRestablecimiento.CodigoEnviado, resultado.Estado);
+        var codigo = Assert.Single(_codigos.Codigos);
+        Assert.Equal(inicio.UtcDateTime, Assert.Single(transaccion.Historial).FechaUtc);
+        Assert.Equal(reloj.GetUtcNow().UtcDateTime, codigo.EmitidoEn);
+        Assert.Equal(codigo.EmitidoEn.AddMinutes(RecuperacionContrasena.VigenciaCodigoMinutos),
+            codigo.VencimientoEn);
+        Assert.Equal(codigo.EmitidoEn, _colaCorreos.Correos[^1].FechaCreacion);
+    }
+
+    [Fact]
     [Trait("Requerimiento", "RF-NOT-07")]
     [Trait("Requerimiento", "RF-CA-13")]
     public async Task Admin_ForcedReset_WithPreferenceDisabled_StillEnqueuesEmail()

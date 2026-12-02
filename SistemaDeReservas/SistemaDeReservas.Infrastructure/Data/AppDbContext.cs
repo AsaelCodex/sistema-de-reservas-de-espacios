@@ -3,12 +3,11 @@ using SistemaDeReservas.Core.Audit;
 using SistemaDeReservas.Core.Documents;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
-using SistemaDeReservas.Core.Reservations;
 using SistemaDeReservas.Core.Users;
 
 namespace SistemaDeReservas.Infrastructure.Data;
 
-public class AppDbContext : DbContext
+public partial class AppDbContext : DbContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
     {
@@ -28,10 +27,6 @@ public class AppDbContext : DbContext
     public DbSet<CorreoEnCola> CorreosEnCola { get; set; }
     public DbSet<Sesion> Sesiones { get; set; }
     public DbSet<CodigoRecuperacion> CodigosRecuperacion { get; set; }
-    public DbSet<Reserva> Reservas { get; set; }
-    public DbSet<Espacio> Espacios { get; set; }
-    public DbSet<TipoEspacio> TiposEspacio { get; set; }
-    public DbSet<Ubicacion> Ubicaciones { get; set; }
     public DbSet<SolicitudPermiso> SolicitudesPermiso { get; set; }
     public DbSet<PermisoOtorgado> PermisosOtorgados { get; set; }
     public DbSet<Documento> Documentos { get; set; }
@@ -42,6 +37,7 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        ConfigurarReservas(modelBuilder);
         modelBuilder.Entity<RegistroAuditoria>(registro =>
         {
             registro.Property(r => r.Accion).HasMaxLength(100).IsRequired();
@@ -64,43 +60,6 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<CodigoRecuperacion>()
             .HasIndex(c => c.Codigo)
             .IsUnique();
-        modelBuilder.Entity<Reserva>(reserva =>
-        {
-            reserva.Property(r => r.Espacio).HasMaxLength(200);
-            reserva.HasOne(r => r.EspacioCatalogo)
-                .WithMany()
-                .HasForeignKey(r => r.EspacioId)
-                .OnDelete(DeleteBehavior.Restrict);
-            reserva.HasOne(r => r.Usuario)
-                .WithMany()
-                .HasForeignKey(r => r.UsuarioId);
-            // RF-REP-02, RF-REP-04, RF-REP-05 y RF-NEG-08: índices para el
-            // reporte de reservas por espacio filtrado por fecha de calendario,
-            // estados elegibles y, para Estándar, por propietario.
-            reserva.HasIndex(r => new { r.Fecha, r.Estado, r.Espacio });
-            reserva.HasIndex(r => new { r.UsuarioId, r.Fecha, r.Estado, r.Espacio });
-        });
-        modelBuilder.Entity<Espacio>(espacio =>
-        {
-            espacio.Property(e => e.Nombre).HasMaxLength(200);
-            espacio.HasIndex(e => e.Nombre).IsUnique();
-            espacio.HasOne(e => e.TipoEspacio).WithMany()
-                .HasForeignKey(e => e.TipoEspacioId).OnDelete(DeleteBehavior.Restrict);
-            espacio.HasOne(e => e.Ubicacion).WithMany()
-                .HasForeignKey(e => e.UbicacionId).OnDelete(DeleteBehavior.Restrict);
-        });
-        modelBuilder.Entity<TipoEspacio>(tipo =>
-        {
-            tipo.Property(t => t.Nombre).HasMaxLength(200);
-            tipo.HasIndex(t => t.Nombre).IsUnique();
-            tipo.HasData(new TipoEspacio { Id = TipoEspacio.SinEspecificarId, Nombre = "Sin especificar" });
-        });
-        modelBuilder.Entity<Ubicacion>(ubicacion =>
-        {
-            ubicacion.Property(u => u.Nombre).HasMaxLength(200);
-            ubicacion.HasIndex(u => u.Nombre).IsUnique();
-            ubicacion.HasData(new Ubicacion { Id = Ubicacion.SinEspecificarId, Nombre = "Sin especificar" });
-        });
         modelBuilder.Entity<SolicitudPermiso>(solicitud =>
         {
             solicitud.HasOne(s => s.Solicitante)
@@ -158,4 +117,6 @@ public class AppDbContext : DbContext
                 .HasForeignKey(n => n.DestinatarioId);
         });
     }
+
+    partial void ConfigurarReservas(ModelBuilder modelBuilder);
 }

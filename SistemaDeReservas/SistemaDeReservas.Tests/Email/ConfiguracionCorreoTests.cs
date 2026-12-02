@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Infrastructure.Email;
 
@@ -33,6 +34,32 @@ public class ConfiguracionCorreoTests
         Assert.False(resultado.UsaSmtp);
         Assert.Null(resultado.Host);
         Assert.Equal("salida-pruebas", resultado.DirectorioRespaldo);
+        Assert.IsType<ArchivoEnvioCorreo>(envio);
+    }
+
+    [Fact]
+    [Trait("Requerimiento", "RF-NOT-11")]
+    public void CrearEnvioCorreo_SinSmtp_AdvierteRespaldoSinExponerRuta()
+    {
+        var rutaFicticia = OperatingSystem.IsWindows()
+            ? @"C:\reservax-prueba\correos"
+            : "/reservax-prueba/correos";
+        var configuracion = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["App:DirectorioCorreos"] = rutaFicticia
+            })
+            .Build();
+        var opciones = ConfiguracionCorreoSmtp.LeerYValidar(configuracion);
+        var captura = new CapturaAvisos();
+        using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(captura));
+
+        var envio = opciones.CrearEnvioCorreo(loggerFactory);
+
+        var aviso = Assert.Single(captura.Mensajes);
+        Assert.DoesNotContain(rutaFicticia, aviso, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("transporte de respaldo a archivos", aviso);
+        Assert.Equal(rutaFicticia, opciones.DirectorioRespaldo);
         Assert.IsType<ArchivoEnvioCorreo>(envio);
     }
 
@@ -347,6 +374,25 @@ public class ConfiguracionCorreoTests
             else
             {
                 await escritor.WriteLineAsync("250 OK");
+            }
+        }
+    }
+
+    private sealed class CapturaAvisos : ILoggerProvider, ILogger
+    {
+        public List<string> Mensajes { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+        public void Dispose() { }
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+            {
+                Mensajes.Add(formatter(state, exception));
             }
         }
     }

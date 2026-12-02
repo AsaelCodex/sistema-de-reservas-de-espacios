@@ -3,28 +3,24 @@ using SistemaDeReservas.Business.Auditoria;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Logging.Abstractions;
 using SistemaDeReservas.API.Autorizacion;
 using SistemaDeReservas.API.Startup;
 using SistemaDeReservas.API.Workers;
-using SistemaDeReservas.Business.Clima;
 using SistemaDeReservas.Business.ControlAcceso;
 using SistemaDeReservas.Business.Documentos;
 using SistemaDeReservas.Business.GestionPermisos;
 using SistemaDeReservas.Business.Notificaciones;
 using SistemaDeReservas.Business.Reportes;
-using SistemaDeReservas.Business.Reservas;
 using SistemaDeReservas.Core.Documents;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
-using SistemaDeReservas.Core.Reservations;
 using SistemaDeReservas.Core.Users;
-using SistemaDeReservas.Core.Weather;
 using SistemaDeReservas.Infrastructure.Data;
 using SistemaDeReservas.Infrastructure.Email;
 using SistemaDeReservas.Infrastructure.Repositories;
 using SistemaDeReservas.Infrastructure.Security;
 using SistemaDeReservas.Infrastructure.Storage;
-using SistemaDeReservas.Infrastructure.Weather;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -87,48 +83,17 @@ if (EstaDentroDe(rutaDocumentos, rutaWwwRoot))
         "Documentos:DirectorioAlmacenamiento must be outside wwwroot");
 }
 
-// P4-03: ubicación única del recinto, zona horaria y umbral de lluvia. La
-// clave de WeatherAPI es independiente: si falta, la aplicación arranca y solo
-// la evaluación climática responde de forma controlada.
-var opcionesClima = new OpcionesEvaluacionClimatica(
-    new UbicacionClima(
-        builder.Configuration["Clima:Ubicacion:Nombre"] ??
-            "ITLA, La Caleta, Santo Domingo Este",
-        builder.Configuration.GetValue<double?>("Clima:Ubicacion:Latitud") ??
-            18.4512,
-        builder.Configuration.GetValue<double?>("Clima:Ubicacion:Longitud") ??
-            -69.6626,
-        builder.Configuration["Clima:Ubicacion:ZonaHoraria"] ??
-            "America/Santo_Domingo"),
-    builder.Configuration.GetValue<int?>("Clima:UmbralProbabilidadLluvia") ??
-        OpcionesEvaluacionClimatica.UmbralPredeterminado);
-opcionesClima.Validar();
-
-var timeoutClimaSegundos =
-    builder.Configuration.GetValue<int?>("Clima:TimeoutSegundos") ?? 10;
-if (timeoutClimaSegundos is <= 0 or > 60)
-{
-    throw new InvalidOperationException(
-        "Clima:TimeoutSegundos must be between 1 and 60");
-}
-
-var diasPronosticoClima =
-    builder.Configuration.GetValue<int?>("Clima:DiasPronostico") ?? 3;
-if (diasPronosticoClima is < 1 or > 14)
-{
-    throw new InvalidOperationException(
-        "Clima:DiasPronostico must be between 1 and 14");
-}
-
-var weatherApiKey = builder.Configuration["WeatherApi:ApiKey"] ?? string.Empty;
-
 // RF-NOT-13 y RD-07: validar la configuración SMTP al iniciar; sin
 // CorreoSmtp:Host se conserva el respaldo a archivos .eml.
 var configuracionCorreo = ConfiguracionCorreoSmtp.LeerYValidar(builder.Configuration);
 
 // Add services to the container.
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(connectionString));
+builder.Services.AddSingleton<DiagnosticoSql>();
+// EF registra texto de comandos y objetos Exception incluso sin datos sensibles habilitados.
+builder.Services.AddDbContext<AppDbContext>((servicios, options) =>
+    options.UseSqlServer(connectionString)
+        .UseLoggerFactory(NullLoggerFactory.Instance)
+        .AddInterceptors(servicios.GetRequiredService<DiagnosticoSql>()));
 builder.Services.Configure<FormOptions>(options =>
     options.MultipartBodyLengthLimit = limiteSolicitudDocumentos);
 builder.WebHost.ConfigureKestrel(options =>
@@ -136,7 +101,7 @@ builder.WebHost.ConfigureKestrel(options =>
 builder.Services.AddControllers(options =>
 {
     options.Filters.Add(new TypeFilterAttribute(typeof(AutorizacionRolFilter)));
-});
+}).AddJsonOptions(options => options.AllowInputFormatterExceptionMessages = false);
 builder.Services.AddScoped<IUsuarioRepository, UsuarioRepository>();
 builder.Services.AddScoped<ITransaccionOperaciones, TransaccionOperaciones>();
 builder.Services.AddScoped<IConsultaHistorialAuditoria, ConsultaHistorialAuditoria>();
@@ -146,7 +111,6 @@ builder.Services.AddScoped<ITokenActivacionRepository, TokenActivacionRepository
 builder.Services.AddScoped<IColaCorreosRepository, ColaCorreosRepository>();
 builder.Services.AddScoped<ISesionRepository, SesionRepository>();
 builder.Services.AddScoped<ICodigoRecuperacionRepository, CodigoRecuperacionRepository>();
-builder.Services.AddScoped<IReservaRepository, ReservaRepository>();
 builder.Services.AddScoped<ISolicitudPermisoRepository, SolicitudPermisoRepository>();
 builder.Services.AddScoped<IPermisoOtorgadoRepository, PermisoOtorgadoRepository>();
 builder.Services.AddScoped<IDocumentoRepository, DocumentoRepository>();
@@ -184,11 +148,7 @@ builder.Services.AddScoped<CrearSolicitudPermisoService>();
 builder.Services.AddScoped<ListadoSolicitudesService>();
 builder.Services.AddScoped<ResolucionSolicitudService>();
 builder.Services.AddScoped<AutorizacionPermisosService>();
-builder.Services.AddScoped<CrearReservaService>();
-builder.Services.AddScoped<ListadoReservasService>();
-builder.Services.AddScoped<TransicionReservaService>();
 builder.Services.AddScoped<SolicitudesPorEstadoService>();
-builder.Services.AddScoped<ReservasPorEspacioService>();
 builder.Services.AddScoped<SubirDocumentoService>(sp =>
     new SubirDocumentoService(
         sp.GetRequiredService<ITransaccionOperaciones>(),
@@ -200,27 +160,7 @@ builder.Services.AddScoped<ListadoDocumentosService>();
 builder.Services.AddScoped<DescargarDocumentoService>();
 builder.Services.AddScoped<EliminarDocumentoService>();
 
-// P4-03: el cliente externo usa un host HTTPS fijo, no registra la URL con la
-// clave y aplica su propio tiempo de espera sobre la cancelación del usuario.
-builder.Services.AddSingleton(opcionesClima);
-builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
-builder.Services
-    .AddHttpClient("WeatherApi", cliente =>
-    {
-        cliente.Timeout = Timeout.InfiniteTimeSpan;
-    })
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        AllowAutoRedirect = false
-    })
-    .RemoveAllLoggers();
-builder.Services.AddScoped<IProveedorClima>(sp =>
-    new ClienteWeatherApi(
-        sp.GetRequiredService<IHttpClientFactory>().CreateClient("WeatherApi"),
-        weatherApiKey,
-        TimeSpan.FromSeconds(timeoutClimaSegundos),
-        diasPronosticoClima));
-builder.Services.AddScoped<EvaluacionClimaticaService>();
+Composicion.AgregarModuloDominio(builder);
 
 builder.Services.AddScoped<ProcesadorColaCorreos>();
 builder.Services.AddHostedService<ColaCorreosWorker>();
@@ -228,6 +168,19 @@ builder.Services.AddHostedService<ColaCorreosWorker>();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
+
+// RD-08: una excepción de infraestructura tiene la misma respuesta pública
+// en cualquier entorno. El diagnóstico de la petición no incluye su excepción.
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    SuppressDiagnosticsCallback = _ => true,
+    ExceptionHandler = async contexto =>
+    {
+        app.Logger.LogError("Falló una solicitud. Identificador: {Id}.", contexto.TraceIdentifier);
+        contexto.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await contexto.Response.WriteAsJsonAsync(new { mensaje = "No fue posible completar la operación." });
+    }
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())

@@ -6,10 +6,29 @@
 * **Sección:** 2026-C-3
 * **Frontend:**  [Sistema de Reservas de Espacios Frontend](https://github.com/AsaelCodex/sistema-de-reservas-de-espacios-frontend.git "Ir al repositorio del frontend")
 
+## Ejecutar el Core sin reservas
+
+El proyecto `SistemaDeReservas.CoreHost` compila las fuentes compartidas del
+Core y tiene migraciones propias. Configura `DB_CONNECTION_STRING` con una
+base nueva y exclusiva del Core y define `App__PublicBaseUrl`. En esa base
+puedes usar las opciones de administrador inicial descritas más adelante.
+
+```powershell
+dotnet run --project SistemaDeReservas/SistemaDeReservas.CoreHost -- --urls http://localhost:55139
+```
+
+En Windows con SQL Server LocalDB, `python scripts/verificar-core-independiente.py`
+construye una copia sin los archivos del negocio y comprueba las piezas por
+HTTP. La API completa sigue usando su propia cadena de migraciones.
+
 ## Descripción
 
 Sistema para gestionar la reserva de espacios y equipos (salones,
 canchas, equipos) por horario, evitando conflictos de disponibilidad.
+
+La [verificación final del backend](docs/cierre-final-backend.md) reúne la
+matriz de aceptación, las ejecuciones sobre SQL Server y los bloqueos para
+publicar v1.0.0.
 
 Actualmente la **Pieza 1 - Control de Acceso** está implementada y
 verificada (RF-CA-01 a RF-CA-22): registro con correo único,
@@ -94,7 +113,7 @@ WeatherAPI, con autorización por propietario o Administrador, regla del
 | `GET /api/usuarios` | Listado de usuarios | Administrador |
 | `PUT /api/usuarios/{id}/rol` | Cambio de rol | Administrador |
 | `PUT /api/usuarios/{id}/estado` | Desactivar/reactivar | Administrador |
-| `PUT /api/usuarios/{id}/contrasena` | Restablecimiento forzado (envía código al correo) | Administrador |
+| `PUT /api/usuarios/{id}/contrasena` | Restablecimiento forzado y encolado del código si la cola está disponible | Administrador |
 | `GET /api/correos` | Consulta de la cola de correos (hasta los 200 más recientes; estado, intentos, fechas y último error, sin cuerpo) | Administrador |
 | `GET /api/correos/{id}` | Consulta un correo específico de la cola por identificador (permite consultar correos antiguos fuera de los 200 más recientes, sin cuerpo; 404 si no existe) | Administrador |
 | `POST /api/solicitudes-permisos` | Solicitud de un permiso del catálogo | Autenticado |

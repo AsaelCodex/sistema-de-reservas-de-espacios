@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 using SistemaDeReservas.Core.Permissions;
 using SistemaDeReservas.Core.Reservations;
 using SistemaDeReservas.Core.Users;
+using SistemaDeReservas.Core.Weather;
 using SistemaDeReservas.Tests.Fakes;
 using SistemaDeReservas.Tests.Reportes;
 
@@ -26,6 +28,7 @@ public sealed class ReportesHttpTests : IAsyncLifetime
     private readonly FakePermisoOtorgadoRepository _permisosOtorgados = new();
     private readonly FakeSolicitudPermisoRepository _solicitudes;
     private readonly FakeReservaRepository _reservas = new();
+    private readonly FakeProveedorClima _clima = new();
     private readonly Dictionary<string, string?> _variablesPrevias = new();
 
     private WebApplicationFactory<Program> _factory = null!;
@@ -81,6 +84,11 @@ public sealed class ReportesHttpTests : IAsyncLifetime
                     services.AddSingleton<ISolicitudPermisoRepository>(_solicitudes);
                     services.RemoveAll<IReservaRepository>();
                     services.AddSingleton<IReservaRepository>(_reservas);
+                    services.RemoveAll<IProveedorClima>();
+                    services.AddSingleton<IProveedorClima>(_clima);
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton<TimeProvider>(new FakeTimeProvider(
+                        new DateTimeOffset(2026, 4, 1, 12, 0, 0, TimeSpan.Zero)));
                     services.RemoveAll<IHostedService>();
                 });
             });
@@ -89,6 +97,149 @@ public sealed class ReportesHttpTests : IAsyncLifetime
         {
             AllowAutoRedirect = false
         });
+    }
+
+    [Fact]
+    [Trait("Requerimiento", "P4-03")]
+    [Trait("Requerimiento", "RD-06")]
+    public async Task Clima_ProveedorSimulado_VerificaAutorizacionContratoYValores()
+    {
+        var ruta = await PrepararEvaluacionAsync();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _cliente.GetAsync(ruta)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(ruta, _tokenBruno)).StatusCode);
+        Assert.Equal(0, _clima.Llamadas);
+
+        using var respuesta = await GetAsync(ruta, _tokenAna);
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync());
+        var datos = json.RootElement;
+        Assert.Equal(ruta.Split('/')[3], datos.GetProperty("reservaId").GetString());
+        Assert.Equal("2026-04-02", datos.GetProperty("fecha").GetString());
+        Assert.Equal("10:30:00", datos.GetProperty("horaInicio").GetString());
+        Assert.Equal("12:00:00", datos.GetProperty("horaFin").GetString());
+        Assert.Equal("America/Santo_Domingo", datos.GetProperty("zonaHoraria").GetString());
+        Assert.Equal(75, datos.GetProperty("probabilidadMaximaLluvia").GetInt32());
+        Assert.Equal(60, datos.GetProperty("umbralProbabilidadLluvia").GetInt32());
+        Assert.True(datos.GetProperty("advertenciaLluvia").GetBoolean());
+        Assert.Equal(new[] { 30, 75 }, datos.GetProperty("horasEvaluadas").EnumerateArray()
+            .Select(hora => hora.GetProperty("probabilidadLluvia").GetInt32()));
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(ruta, _tokenAdmin)).StatusCode);
+        Assert.Equal(2, _clima.Llamadas);
+    }
+
+    [Fact]
+    [Trait("Requerimiento", "RD-08")]
+    public async Task Clima_ExcepcionDelProveedor_NoExponeDetalles()
+    {
+        var ruta = await PrepararEvaluacionAsync();
+        _clima.Excepcion = new InvalidOperationException(@"Detalle interno C:\prueba\archivo y SELECT privado");
+        using var respuesta = await GetAsync(ruta, _tokenAna);
+        Assert.Equal(HttpStatusCode.InternalServerError, respuesta.StatusCode);
+        using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync());
+        var propiedad = Assert.Single(json.RootElement.EnumerateObject());
+        Assert.Equal("mensaje", propiedad.Name);
+        Assert.Equal("No fue posible completar la operación.", propiedad.Value.GetString());
+    }
+
+    [Theory]
+    [Trait("Requerimiento", "RD-07")]
+    [InlineData("""{"fecha":"2026-04-02","horaInicio":"11:00:00","horaFin":"12:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-04-02","horaFin":"12:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-04-02","horaInicio":"11:00:00"}""")]
+    [InlineData("""{"espacio":"A","horaInicio":"11:00:00","horaFin":"12:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-04-02","horaInicio":17,"horaFin":"12:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-02-30","horaInicio":"11:00:00","horaFin":"12:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-04-02","horaInicio":"11:00:00","horaFin":"10:00:00"}""")]
+    [InlineData("""{"espacio":"A","fecha":"2026-04-02","horaInicio":"23:00:00","horaFin":"1.00:00:00"}""")]
+    public async Task Reserva_EntradaInvalida_RechazaSinInsertar(string datos)
+    {
+        var cantidad = _reservas.Reservas.Count;
+        using var respuesta = await CrearReservaAsync(datos);
+        Assert.Equal(HttpStatusCode.BadRequest, respuesta.StatusCode);
+        Assert.Equal(cantidad, _reservas.Reservas.Count);
+        using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync());
+        var campos = json.RootElement.EnumerateObject().Select(propiedad => propiedad.Name).ToArray();
+        Assert.Equal(new[] { "mensaje" }, campos);
+        Assert.False(string.IsNullOrWhiteSpace(json.RootElement.GetProperty("mensaje").GetString()));
+    }
+
+    [Theory]
+    [Trait("Requerimiento", "RD-07")]
+    [InlineData("POST", "/api/usuarios", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("POST", "/api/sesiones", """{"correo":25}""", HttpStatusCode.BadRequest)]
+    [InlineData("GET", "/activar", null, HttpStatusCode.BadRequest)]
+    [InlineData("POST", "/activar/reenviar", """{"correo":"invalido"}""", HttpStatusCode.BadRequest)]
+    [InlineData("POST", "/api/recuperacion-contrasena", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("POST", "/api/recuperacion-contrasena/cambio", """{"correo":"qa@example.invalid","codigo":"1234567","contrasenaNueva":"valor"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "/api/usuarios/yo/contrasena", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("POST", "/api/solicitudes-permisos", """{"permiso":"desconocido"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "/api/usuarios/00000000-0000-0000-0000-000000000001/estado", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "/api/usuarios/00000000-0000-0000-0000-000000000001/rol", """{"rol":"desconocido"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "/api/solicitudes-permisos/00000000-0000-0000-0000-000000000001/rechazar", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("GET", "/api/notificaciones?leida=sin-valor", null, HttpStatusCode.BadRequest)]
+    [InlineData("PUT", "/api/usuarios/yo/notificaciones-correo", "{}", HttpStatusCode.BadRequest)]
+    [InlineData("GET", "/api/reportes/solicitudes-por-estado?desde=2026-01-01", null, HttpStatusCode.BadRequest)]
+    [InlineData("GET", "/api/auditoria?entidad=invalida", null, HttpStatusCode.BadRequest)]
+    [InlineData("GET", "/api/correos/no-es-guid", null, HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/documentos/no-es-guid/contenido", null, HttpStatusCode.NotFound)]
+    public async Task EntradasPublicas_Invalidas_ProducenRechazoControlado(
+        string metodo, string ruta, string? cuerpo, HttpStatusCode esperado)
+    {
+        using var peticion = new HttpRequestMessage(new HttpMethod(metodo), ruta);
+        peticion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tokenAdmin);
+        if (cuerpo is not null)
+        {
+            peticion.Content = new StringContent(cuerpo, Encoding.UTF8, "application/json");
+        }
+
+        using var respuesta = await _cliente.SendAsync(peticion);
+        Assert.Equal(esperado, respuesta.StatusCode);
+        var contenido = await respuesta.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("stack trace", contenido, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Microsoft.EntityFrameworkCore", contenido, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    [Trait("Requerimiento", "RD-11")]
+    public async Task Reserva_FechaConDesfase_ConservaFechaCivilYHoras()
+    {
+        using var respuesta = await CrearReservaAsync(
+            """{"espacio":"A","fecha":"2026-04-02T23:30:00-12:00","horaInicio":"00:00:00","horaFin":"01:00:00"}""");
+        Assert.Equal(HttpStatusCode.Created, respuesta.StatusCode);
+        using var json = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync());
+        Assert.Equal("2026-04-02T00:00:00", json.RootElement.GetProperty("fecha").GetString());
+        Assert.Equal("00:00:00", json.RootElement.GetProperty("horaInicio").GetString());
+        Assert.Equal("01:00:00", json.RootElement.GetProperty("horaFin").GetString());
+        Assert.Equal(DateTimeKind.Utc, json.RootElement.GetProperty("creadaEn").GetDateTime().Kind);
+    }
+
+    private async Task<HttpResponseMessage> CrearReservaAsync(string datos)
+    {
+        using var peticion = new HttpRequestMessage(HttpMethod.Post, "/api/reservas");
+        peticion.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tokenAdmin);
+        peticion.Content = new StringContent(datos, Encoding.UTF8, "application/json");
+        return await _cliente.SendAsync(peticion);
+    }
+
+    private async Task<string> PrepararEvaluacionAsync()
+    {
+        var fecha = new DateTime(2026, 4, 2);
+        var reserva = new Reserva
+        {
+            Id = Guid.NewGuid(),
+            UsuarioId = _ana.Id,
+            Espacio = "EXTERIOR",
+            Fecha = fecha,
+            HoraInicio = TimeSpan.FromMinutes(630),
+            HoraFin = TimeSpan.FromHours(12),
+            Estado = EstadoReserva.Confirmada
+        };
+        await _reservas.GuardarAsync(reserva);
+        _clima.Resultado = ResultadoPronosticoClima.Exito(new PronosticoClima(
+            "America/Santo_Domingo",
+            [new(fecha.AddHours(10), 30), new(fecha.AddHours(11), 75)]));
+        return $"/api/reservas/{reserva.Id}/evaluacion-climatica";
     }
 
     [Fact]

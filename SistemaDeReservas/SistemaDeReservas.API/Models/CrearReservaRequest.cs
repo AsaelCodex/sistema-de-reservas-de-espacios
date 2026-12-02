@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace SistemaDeReservas.API.Models;
 
@@ -13,9 +14,12 @@ public class CrearReservaRequest
     [MaxLength(200)]
     public string Espacio { get; set; } = string.Empty;
 
-    public DateTime Fecha { get; set; }
+    [JsonRequired]
+    public DateTimeOffset Fecha { get; set; }
 
+    [JsonRequired]
     public TimeSpan HoraInicio { get; set; }
 
+    [JsonRequired]
     public TimeSpan HoraFin { get; set; }
 }

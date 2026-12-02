@@ -211,8 +211,10 @@ public sealed class AuditoriaEventosPersistenciaTests : BasePruebaPersistencia
             var correo = await contexto.CorreosEnCola.SingleAsync();
             Assert.Equal("Pendiente", correo.Estado.ToString());
             Assert.Null(correo.FechaEnvio);
-            Assert.Equal(registro.FechaUtc, correo.FechaCreacion);
-            Assert.Equal(registro.FechaUtc, (await contexto.CodigosRecuperacion.SingleAsync()).EmitidoEn);
+            var codigoForzado = await contexto.CodigosRecuperacion.SingleAsync();
+            Assert.Equal(codigoForzado.EmitidoEn, correo.FechaCreacion);
+            Assert.Equal(codigoForzado.EmitidoEn.AddMinutes(RecuperacionContrasena.VigenciaCodigoMinutos),
+                codigoForzado.VencimientoEn);
             Assert.Empty(await contexto.Sesiones.ToListAsync());
             Assert.Equal(EstadoSesion.CredencialesInvalidas, (await Login(contexto).IniciarAsync(usuario.Correo, clave)).Estado);
 
@@ -367,6 +369,40 @@ public sealed class AuditoriaEventosPersistenciaTests : BasePruebaPersistencia
 
     [LocalDbFact]
     [Trait("Requerimiento", "RF-CA-13")]
+    public async Task Forzar_FallaEncolado_ConservaBloqueoRevocacionYAuditoria()
+    {
+        var administrador = await CrearUsuarioAsync(Rol.Administrador);
+        var (usuario, clave) = await CrearUsuarioConClaveAsync();
+        var interceptor = new FalloEnEscrituraInterceptor("INSERT INTO [CorreosEnCola]");
+        Exception? error;
+        string? mensaje = null;
+        await using (var contexto = ConFallo(interceptor))
+        {
+            Assert.Equal(EstadoSesion.Abierta, (await Login(contexto).IniciarAsync(usuario.Correo, clave)).Estado);
+            error = await Record.ExceptionAsync(async () =>
+            {
+                mensaje = (await Forzado(contexto).RestablecerAsync(administrador.Id, usuario.Id)).Mensaje;
+            });
+        }
+
+        Assert.Equal(1, interceptor.FallosInducidos);
+        await using var lectura = NuevoContexto();
+        Assert.True((await lectura.Usuarios.FindAsync(usuario.Id))!.RestablecimientoForzadoPendiente);
+        Assert.Empty(await lectura.Sesiones.ToListAsync());
+        Assert.Equal("ForzarRestablecimiento", (await lectura.HistorialAuditoria.SingleAsync()).Accion);
+        Assert.Empty(await lectura.CodigosRecuperacion.ToListAsync());
+        Assert.Empty(await lectura.CorreosEnCola.ToListAsync());
+        Assert.Null(error);
+        Assert.Contains("no se pudo encolar", mensaje!, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Equal(EstadoRecuperacion.Iniciado, (await Recuperacion(lectura).IniciarAsync(usuario.Correo)).Estado);
+        var codigo = await lectura.CodigosRecuperacion.SingleAsync();
+        Assert.Equal(EstadoCambioContrasena.Cambiado,
+            (await Recuperacion(lectura).CambiarContrasenaAsync(usuario.Correo, codigo.Codigo, GenerarClave())).Estado);
+    }
+
+    [LocalDbFact]
+    [Trait("Requerimiento", "RF-CA-13")]
     public async Task Forzar_FallaAuditoria_RevierteBloqueoColaCodigoYSesion()
     {
         var administrador = await CrearUsuarioAsync(Rol.Administrador);
@@ -379,8 +415,11 @@ public sealed class AuditoriaEventosPersistenciaTests : BasePruebaPersistencia
                 Forzado(contexto).RestablecerAsync(administrador.Id, usuario.Id));
         }
 
-        VerificarFallo(interceptor, "UPDATE [Usuarios]", "DELETE FROM [Sesiones]",
-            "INSERT INTO [CodigosRecuperacion]", "INSERT INTO [CorreosEnCola]");
+        VerificarFallo(interceptor, "UPDATE [Usuarios]", "DELETE FROM [Sesiones]");
+        Assert.DoesNotContain(interceptor.Ejecutados,
+            comando => comando.Texto.Contains("INSERT INTO [CodigosRecuperacion]", StringComparison.Ordinal));
+        Assert.DoesNotContain(interceptor.Ejecutados,
+            comando => comando.Texto.Contains("INSERT INTO [CorreosEnCola]", StringComparison.Ordinal));
         await using var lectura = NuevoContexto();
         Assert.False((await lectura.Usuarios.FindAsync(usuario.Id))!.RestablecimientoForzadoPendiente);
         Assert.Single(await lectura.Sesiones.ToListAsync());

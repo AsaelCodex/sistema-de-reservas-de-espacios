@@ -1,19 +1,17 @@
-using System.Globalization;
 using SistemaDeReservas.Core.Notifications;
 using SistemaDeReservas.Core.Permissions;
-using SistemaDeReservas.Core.Reservations;
 using SistemaDeReservas.Core.Users;
 
 namespace SistemaDeReservas.Business.Notificaciones;
 
 /// <summary>
-/// RF-NOT-01, RF-NOT-02, RF-NOT-03, RF-NOT-06 y RF-NOT-07: construye la
+/// RF-NOT-01, RF-NOT-02, RF-NOT-06 y RF-NOT-07: construye la
 /// entrega de cada evento de negocio. La notificación interna siempre se crea;
 /// el correo solo se agrega cuando la preferencia persistida del destinatario
 /// está activa. No envía correos: solo prepara entidades para que el
 /// repositorio las guarde en la misma transacción que la operación de origen.
 /// </summary>
-public class NotificacionesEventoService
+public partial class NotificacionesEventoService
 {
     private readonly IUsuarioRepository _usuarios;
 
@@ -109,37 +107,6 @@ public class NotificacionesEventoService
                 "Solicitud de permiso rechazada",
                 mensaje,
                 solicitud.ResueltaEn ?? DateTime.UtcNow)
-        };
-    }
-
-    /// <summary>
-    /// RF-NOT-03 y D-NOT-06: la confirmación válida de una reserva notifica al
-    /// propietario con el espacio, la fecha y el horario persistidos.
-    /// </summary>
-    public async Task<IReadOnlyList<EntregaNotificacion>> ParaReservaConfirmadaAsync(
-        Reserva reserva,
-        DateTime confirmadaEn,
-        CancellationToken cancellationToken = default)
-    {
-        var propietario = await _usuarios.ObtenerPorIdAsync(
-            reserva.UsuarioId, cancellationToken);
-        var inicio = reserva.HoraInicio.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
-        var fin = reserva.HoraFin.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
-        var mensaje =
-            $"Tu reserva del espacio {reserva.Espacio} para el " +
-            $"{reserva.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} " +
-            $"de {inicio} a {fin} fue confirmada.";
-
-        return new[]
-        {
-            CrearEntrega(
-                propietario,
-                reserva.UsuarioId,
-                TipoNotificacion.ReservaConfirmada,
-                mensaje,
-                "Reserva confirmada",
-                mensaje,
-                confirmadaEn)
         };
     }
 
